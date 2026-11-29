@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '@/lib/neon';
 import { errorJsonResponse, getSecurityHeaders, requireAuth } from '@/lib/ai/auth';
 import { AiProxyError } from '@/lib/ai/providers';
-import { generateShareToken, getMeetingAccess } from '@/lib/meetings';
+import { generateShareToken, getMeetingAccess, runWithRls } from '@/lib/meetings';
 
 export const runtime = 'nodejs';
 
@@ -48,19 +48,44 @@ export async function POST(
     }
 
     const nextWorkspaceId = workspaceId !== undefined ? workspaceId : access.meeting.workspace_id;
+    const rlsCtx = { userId: authUser.userId, email: authUser.email };
+    if (shareMode === 'workspace' && nextWorkspaceId) {
+      const cleanEmail = (authUser.email || '').trim().toLowerCase();
+      const [memberRows, ownerRows] = await runWithRls<[Array<{ role: string }>, Array<{ id: string }>]>(
+        sql,
+        rlsCtx,
+        () => [
+          sql`
+            SELECT role FROM workspace_members
+            WHERE workspace_id = ${nextWorkspaceId}
+              AND (user_id = ${authUser.userId} OR (${cleanEmail} <> '' AND lower(email) = ${cleanEmail}))
+            LIMIT 1
+          ` as unknown as ReturnType<typeof sql>,
+          sql`
+            SELECT id FROM workspaces WHERE id = ${nextWorkspaceId} AND owner_id = ${authUser.userId} LIMIT 1
+          ` as unknown as ReturnType<typeof sql>,
+        ],
+      );
+      if (memberRows.length === 0 && ownerRows.length === 0) {
+        throw new AiProxyError('UNAUTHORIZED', 'Anda bukan anggota workspace tujuan.', 403);
+      }
+    }
+
     let nextToken = access.meeting.share_token;
     if (shareMode === 'public' && (!nextToken || rotateToken)) {
       nextToken = generateShareToken();
     }
 
-    await sql`
-      UPDATE meetings
-      SET share_mode = ${shareMode},
-          workspace_id = ${nextWorkspaceId},
-          share_token = ${nextToken},
-          updated_at = now()
-      WHERE id = ${id}
-    `;
+    await runWithRls(sql, rlsCtx, () => [
+      sql`
+        UPDATE meetings
+        SET share_mode = ${shareMode},
+            workspace_id = ${nextWorkspaceId},
+            share_token = ${nextToken},
+            updated_at = now()
+        WHERE id = ${id}
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
 
     return NextResponse.json(
       {

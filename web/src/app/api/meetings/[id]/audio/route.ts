@@ -6,6 +6,7 @@ import {
   getMeetingAccess,
   MAX_AUDIO_UPLOAD_CHUNK_BYTES,
   MAX_CLOUD_AUDIO_BYTES,
+  runWithRls,
 } from '@/lib/meetings';
 import { serveStoredMeetingAudio } from '@/lib/audio-storage';
 
@@ -27,7 +28,10 @@ export async function GET(
     if (!access) {
       return new Response(null, { status: 403 });
     }
-    return serveStoredMeetingAudio(sql, id, req.headers.get('range'));
+    return serveStoredMeetingAudio(sql, id, req.headers.get('range'), {
+      userId: authUser.userId,
+      email: authUser.email,
+    });
   } catch (err) {
     return errorJsonResponse(err, req);
   }
@@ -77,26 +81,32 @@ export async function POST(
       throw new AiProxyError('INVALID_INPUT', 'Ukuran rekaman cloud maksimal 25 MB per rapat.', 413);
     }
 
-    if (chunkIndex === 0) {
-      await sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${id}`;
-    }
-
     const b64 = Buffer.from(await file.arrayBuffer()).toString('base64');
-    await sql`
-      INSERT INTO meeting_audio_chunks (meeting_id, chunk_index, mime_type, data, total_bytes)
-      VALUES (${id}, ${chunkIndex}, ${mimeType}, decode(${b64}, 'base64'), ${totalBytes})
-      ON CONFLICT (meeting_id, chunk_index)
-      DO UPDATE SET mime_type = EXCLUDED.mime_type, data = EXCLUDED.data, total_bytes = EXCLUDED.total_bytes
-    `;
-
     const audioUrl = `/api/meetings/${encodeURIComponent(id)}/audio`;
-    if (finalize) {
-      await sql`
-        UPDATE meetings
-        SET audio_url = ${audioUrl}, audio_mime = ${mimeType}, updated_at = now()
-        WHERE id = ${id}
-      `;
-    }
+    await runWithRls(sql, { userId: authUser.userId, email: authUser.email }, () => {
+      const queries: Array<ReturnType<typeof sql>> = [];
+      if (chunkIndex === 0) {
+        queries.push(sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${id}` as unknown as ReturnType<typeof sql>);
+      }
+      queries.push(
+        sql`
+          INSERT INTO meeting_audio_chunks (meeting_id, chunk_index, mime_type, data, total_bytes)
+          VALUES (${id}, ${chunkIndex}, ${mimeType}, decode(${b64}, 'base64'), ${totalBytes})
+          ON CONFLICT (meeting_id, chunk_index)
+          DO UPDATE SET mime_type = EXCLUDED.mime_type, data = EXCLUDED.data, total_bytes = EXCLUDED.total_bytes
+        ` as unknown as ReturnType<typeof sql>,
+      );
+      if (finalize) {
+        queries.push(
+          sql`
+            UPDATE meetings
+            SET audio_url = ${audioUrl}, audio_mime = ${mimeType}, updated_at = now()
+            WHERE id = ${id}
+          ` as unknown as ReturnType<typeof sql>,
+        );
+      }
+      return queries;
+    });
 
     return NextResponse.json({ ok: true, audioUrl, chunkIndex }, { status: 200, headers: getSecurityHeaders(req) });
   } catch (err) {
@@ -117,12 +127,14 @@ export async function DELETE(
     }
 
     const access = await getMeetingAccess(sql, id, authUser.userId, authUser.email);
-    if (!access || access.role === 'viewer') {
-      throw new AiProxyError('UNAUTHORIZED', 'Tidak diizinkan menghapus audio rapat ini.', 403);
+    if (!access || access.role !== 'owner') {
+      throw new AiProxyError('UNAUTHORIZED', 'Hanya pemilik rapat yang dapat menghapus audio.', 403);
     }
 
-    await sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${id}`;
-    await sql`UPDATE meetings SET audio_url = NULL, audio_mime = NULL, updated_at = now() WHERE id = ${id}`;
+    await runWithRls(sql, { userId: authUser.userId, email: authUser.email }, () => [
+      sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${id}` as unknown as ReturnType<typeof sql>,
+      sql`UPDATE meetings SET audio_url = NULL, audio_mime = NULL, updated_at = now() WHERE id = ${id}` as unknown as ReturnType<typeof sql>,
+    ]);
 
     return NextResponse.json({ ok: true }, { status: 200, headers: getSecurityHeaders(req) });
   } catch (err) {

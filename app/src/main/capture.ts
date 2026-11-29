@@ -85,7 +85,7 @@ export class FrameParser {
 type Header = { t: 'pcm'; track: Track; ms: number; n: number } | Exclude<Frame, { t: 'pcm' }>
 function readLine(line: string): Header | null {
   let m: Record<string, unknown>
-  try { m = JSON.parse(line) } catch { console.error('capture: unreadable line', line.slice(0, 200)); return null }
+  try { m = JSON.parse(line) } catch { console.error('capture: unreadable line', `length=${line.length}`); return null }
   if (m.t === 'pcm' && (m.track === 'me' || m.track === 'them') && Number.isInteger(m.n) && (m.n as number) >= 0)
     return { t: 'pcm', track: m.track, ms: Number(m.ms), n: m.n as number }
   if (m.t === 'level') return { t: 'level', me: Number(m.me) || 0, them: Number(m.them) || 0 }

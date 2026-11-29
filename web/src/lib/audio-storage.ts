@@ -1,5 +1,5 @@
 import type { NeonQueryFunction } from '@neondatabase/serverless';
-import { ensurePortalSchema } from './meetings';
+import { ensurePortalSchema, runWithRls, type RlsContext } from './meetings';
 
 export function parseByteRange(header: string | null, size: number): { start: number; end: number } | null | 'bad' {
   if (!header) return null;
@@ -18,14 +18,20 @@ export async function serveStoredMeetingAudio(
   sql: NeonQueryFunction<false, false>,
   meetingId: string,
   rangeHeader: string | null,
+  rlsCtx?: RlsContext,
 ): Promise<Response> {
   await ensurePortalSchema(sql);
-  const rows = (await sql`
-    SELECT chunk_index, mime_type, encode(data, 'base64') AS b64, total_bytes
-    FROM meeting_audio_chunks
-    WHERE meeting_id = ${meetingId}
-    ORDER BY chunk_index ASC
-  `) as Array<{ chunk_index: number; mime_type: string; b64: string; total_bytes: number }>;
+  type ChunkRow = { chunk_index: number; mime_type: string; b64: string; total_bytes: number };
+  const query = () =>
+    sql`
+      SELECT chunk_index, mime_type, encode(data, 'base64') AS b64, total_bytes
+      FROM meeting_audio_chunks
+      WHERE meeting_id = ${meetingId}
+      ORDER BY chunk_index ASC
+    ` as unknown as ReturnType<NeonQueryFunction<false, false>>;
+  const [rows] = rlsCtx
+    ? await runWithRls<[ChunkRow[]]>(sql, rlsCtx, () => [query()])
+    : [((await query()) as unknown as ChunkRow[])];
 
   if (rows.length === 0) {
     return new Response(null, { status: 404 });

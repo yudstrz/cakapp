@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '@/lib/neon';
 import { errorJsonResponse, getSecurityHeaders, handleCorsPreflight, requireAuth } from '@/lib/ai/auth';
 import { AiProxyError } from '@/lib/ai/providers';
-import { ensurePortalSchema } from '@/lib/meetings';
+import { ensurePortalSchema, runWithRls, type RlsContext } from '@/lib/meetings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -74,33 +74,46 @@ export async function GET(req: NextRequest) {
 
     const rawSince = Number(req.nextUrl.searchParams.get('since') ?? '0');
     const sinceIso = new Date(Number.isFinite(rawSince) && rawSince > 0 ? rawSince : 0).toISOString();
+    const rlsCtx: RlsContext = { userId: authUser.userId, email: authUser.email };
 
-    const meetingRows = (await sql`
-      SELECT id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language,
-             EXTRACT(EPOCH FROM updated_at) * 1000 AS updated_at_ms
-      FROM meetings
-      WHERE user_id = ${authUser.userId} AND updated_at >= ${sinceIso}::timestamptz
-      ORDER BY started_at DESC
-      LIMIT 100
-    `) as Array<Record<string, unknown>>;
+    const [meetingRows, folderRows] = await runWithRls<
+      [Array<Record<string, unknown>>, Array<Record<string, unknown>>]
+    >(sql, rlsCtx, () => [
+      sql`
+        SELECT id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language,
+               EXTRACT(EPOCH FROM updated_at) * 1000 AS updated_at_ms
+        FROM meetings
+        WHERE user_id = ${authUser.userId} AND updated_at >= ${sinceIso}::timestamptz
+        ORDER BY started_at DESC
+        LIMIT 100
+      ` as unknown as ReturnType<typeof sql>,
+      sql`
+        SELECT id, name, color, icon, EXTRACT(EPOCH FROM created_at) * 1000 AS created_at
+        FROM folders
+        WHERE user_id = ${authUser.userId}
+        ORDER BY created_at ASC
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
 
     const meetingIds = meetingRows.map((r) => String(r.id));
     const segsByMeeting = new Map<string, Array<Record<string, unknown>>>();
     const notesByMeeting = new Map<string, { mine: string; enhanced: string | null; edited: boolean }>();
 
     if (meetingIds.length > 0) {
-      const [transcriptRows, noteRows] = await Promise.all([
+      const [transcriptRows, noteRows] = await runWithRls<
+        [Array<Record<string, unknown>>, Array<Record<string, unknown>>]
+      >(sql, rlsCtx, () => [
         sql`
           SELECT id, meeting_id, track, start_ms, end_ms, text, speaker
           FROM transcripts
           WHERE meeting_id = ANY(${meetingIds})
           ORDER BY start_ms ASC
-        ` as Promise<Array<Record<string, unknown>>>,
+        ` as unknown as ReturnType<typeof sql>,
         sql`
           SELECT meeting_id, mine, enhanced
           FROM notes
           WHERE meeting_id = ANY(${meetingIds})
-        ` as Promise<Array<Record<string, unknown>>>,
+        ` as unknown as ReturnType<typeof sql>,
       ]);
 
       for (const tr of transcriptRows) {
@@ -149,13 +162,6 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    const folderRows = (await sql`
-      SELECT id, name, color, icon, EXTRACT(EPOCH FROM created_at) * 1000 AS created_at
-      FROM folders
-      WHERE user_id = ${authUser.userId}
-      ORDER BY created_at ASC
-    `) as Array<Record<string, unknown>>;
-
     const folders = folderRows.map((r) => ({
       id: String(r.id),
       name: String(r.name),
@@ -185,23 +191,27 @@ export async function POST(req: NextRequest) {
     }
     await ensurePortalSchema(sql);
 
+    const rlsCtx: RlsContext = { userId: authUser.userId, email: authUser.email };
+
     if (parsed.data.kind === 'folder') {
       const f = parsed.data.folder;
       const existing = (await sql`SELECT user_id FROM folders WHERE id = ${f.id} LIMIT 1`) as Array<{ user_id?: string | null }>;
-      if (existing[0]?.user_id && existing[0].user_id !== authUser.userId) {
+      if (existing.length > 0 && existing[0].user_id !== authUser.userId) {
         throw new AiProxyError('UNAUTHORIZED', 'Folder milik pengguna lain tidak dapat ditimpa.', 403);
       }
 
       const createdAtSec = Math.floor((f.createdAt ?? Date.now()) / 1000);
-      await sql`
-        INSERT INTO folders (id, user_id, name, color, icon, created_at)
-        VALUES (${f.id}, ${authUser.userId}, ${f.name}, ${f.color}, ${f.icon}, to_timestamp(${createdAtSec}))
-        ON CONFLICT (id) DO UPDATE SET
-          user_id = COALESCE(folders.user_id, ${authUser.userId}),
-          name = EXCLUDED.name,
-          color = EXCLUDED.color,
-          icon = EXCLUDED.icon
-      `;
+      await runWithRls(sql, rlsCtx, () => [
+        sql`
+          INSERT INTO folders (id, user_id, name, color, icon, created_at)
+          VALUES (${f.id}, ${authUser.userId}, ${f.name}, ${f.color}, ${f.icon}, to_timestamp(${createdAtSec}))
+          ON CONFLICT (id) DO UPDATE SET
+            user_id = COALESCE(folders.user_id, ${authUser.userId}),
+            name = EXCLUDED.name,
+            color = EXCLUDED.color,
+            icon = EXCLUDED.icon
+        ` as unknown as ReturnType<typeof sql>,
+      ]);
       return NextResponse.json({ ok: true }, { status: 200, headers: getSecurityHeaders(req) });
     }
 
@@ -212,7 +222,7 @@ export async function POST(req: NextRequest) {
       WHERE id = ${m.id}
       LIMIT 1
     `) as Array<{ user_id?: string | null; updated_at_ms?: number | string | null }>;
-    if (existing[0]?.user_id && existing[0].user_id !== authUser.userId) {
+    if (existing.length > 0 && existing[0].user_id !== authUser.userId) {
       throw new AiProxyError('UNAUTHORIZED', 'Rapat milik pengguna lain tidak dapat ditimpa.', 403);
     }
     if (
@@ -224,53 +234,63 @@ export async function POST(req: NextRequest) {
     }
 
     const attendeesJson = JSON.stringify(m.attendees ?? []);
-    await sql`
-      INSERT INTO meetings (
-        id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, updated_at
-      ) VALUES (
-        ${m.id}, ${authUser.userId}, ${m.title}, ${m.startedAt}, ${m.endedAt ?? null},
-        ${m.eventId ?? null}, ${m.app ?? null}, ${attendeesJson}::jsonb, ${m.state},
-        ${m.language ?? null}, now()
-      )
-      ON CONFLICT (id) DO UPDATE SET
-        user_id = COALESCE(meetings.user_id, ${authUser.userId}),
-        title = EXCLUDED.title,
-        ended_at = EXCLUDED.ended_at,
-        attendees = EXCLUDED.attendees,
-        state = EXCLUDED.state,
-        language = EXCLUDED.language,
-        updated_at = now()
-    `;
+    await runWithRls(sql, rlsCtx, () => {
+      const queries: Array<ReturnType<typeof sql>> = [
+        sql`
+          INSERT INTO meetings (
+            id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, updated_at
+          ) VALUES (
+            ${m.id}, ${authUser.userId}, ${m.title}, ${m.startedAt}, ${m.endedAt ?? null},
+            ${m.eventId ?? null}, ${m.app ?? null}, ${attendeesJson}::jsonb, ${m.state},
+            ${m.language ?? null}, now()
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            user_id = COALESCE(meetings.user_id, ${authUser.userId}),
+            title = EXCLUDED.title,
+            ended_at = EXCLUDED.ended_at,
+            attendees = EXCLUDED.attendees,
+            state = EXCLUDED.state,
+            language = EXCLUDED.language,
+            updated_at = now()
+        ` as unknown as ReturnType<typeof sql>,
+      ];
 
-    if (segments.length > 0) {
-      await sql`DELETE FROM transcripts WHERE meeting_id = ${m.id}`;
-      const rowsJson = JSON.stringify(
-        segments.map((s) => ({
-          track: s.track,
-          start_ms: s.startMs,
-          end_ms: s.endMs,
-          text: s.text,
-          speaker: s.speaker ?? null,
-        })),
-      );
-      await sql`
-        INSERT INTO transcripts (meeting_id, track, start_ms, end_ms, text, speaker)
-        SELECT ${m.id}, r.track, r.start_ms, r.end_ms, r.text, r.speaker
-        FROM jsonb_to_recordset(${rowsJson}::jsonb)
-          AS r(track text, start_ms int, end_ms int, text text, speaker text)
-      `;
-    }
+      if (segments.length > 0) {
+        const rowsJson = JSON.stringify(
+          segments.map((s) => ({
+            track: s.track,
+            start_ms: s.startMs,
+            end_ms: s.endMs,
+            text: s.text,
+            speaker: s.speaker ?? null,
+          })),
+        );
+        queries.push(
+          sql`DELETE FROM transcripts WHERE meeting_id = ${m.id}` as unknown as ReturnType<typeof sql>,
+          sql`
+            INSERT INTO transcripts (meeting_id, track, start_ms, end_ms, text, speaker)
+            SELECT ${m.id}, r.track, r.start_ms, r.end_ms, r.text, r.speaker
+            FROM jsonb_to_recordset(${rowsJson}::jsonb)
+              AS r(track text, start_ms int, end_ms int, text text, speaker text)
+          ` as unknown as ReturnType<typeof sql>,
+        );
+      }
 
-    if (notes) {
-      await sql`
-        INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
-        VALUES (${m.id}, ${notes.mine ?? ''}, ${notes.enhanced ?? null}, now())
-        ON CONFLICT (meeting_id) DO UPDATE SET
-          mine = EXCLUDED.mine,
-          enhanced = EXCLUDED.enhanced,
-          updated_at = now()
-      `;
-    }
+      if (notes) {
+        queries.push(
+          sql`
+            INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
+            VALUES (${m.id}, ${notes.mine ?? ''}, ${notes.enhanced ?? null}, now())
+            ON CONFLICT (meeting_id) DO UPDATE SET
+              mine = EXCLUDED.mine,
+              enhanced = EXCLUDED.enhanced,
+              updated_at = now()
+          ` as unknown as ReturnType<typeof sql>,
+        );
+      }
+
+      return queries;
+    });
 
     return NextResponse.json({ ok: true }, { status: 200, headers: getSecurityHeaders(req) });
   } catch (err) {

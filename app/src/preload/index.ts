@@ -301,6 +301,8 @@ const api: CakappApi = {
     setSpoken: (v) => ipcRenderer.invoke('settings:spoken', v),
     pickModelsDir: () => ipcRenderer.invoke('settings:pick-models-dir'),
     resetModelsDir: () => ipcRenderer.invoke('settings:reset-models-dir'),
+    pickMarkdownBackupDir: () => ipcRenderer.invoke('settings:pick-markdown-dir'),
+    clearMarkdownBackupDir: () => ipcRenderer.invoke('settings:clear-markdown-dir'),
   },
   search: { query: (q, folder, people) => ipcRenderer.invoke('search:query', q, folder, people), people: () => ipcRenderer.invoke('search:people') },
   folders: {

@@ -34,7 +34,8 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   /** Default models folder path when no custom folder is configured (#88) */
   defaultModelsDir?: string
   /** Open native folder chooser and return selected path (#88) */
-  pickFolder?: (current: string) => Promise<string | null> }) {
+  pickFolder?: (current: string) => Promise<string | null>
+  onMarkdownBackup?: (dir: string | undefined) => void }) {
   const kinds = d.kinds ?? PERMISSION_KINDS
   const os = d.os ?? process.platform
   let plan: Promise<OnboardingPlan> | undefined
@@ -64,7 +65,8 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     const s = loadSettings(d.file)
     const visible = visibilityOf(s, os)
     const customModelsDir = s.modelsDir?.trim() || undefined
-    return { theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), accountProfile: s.accountProfile, stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, cloudAudioUpload: s.cloudAudioUpload === true, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s), modelsDir: customModelsDir ?? defaultModels, ...(customModelsDir ? { customModelsDir } : {}) }
+    const markdownBackupDir = s.markdownBackupDir?.trim() || undefined
+    return { theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), accountProfile: s.accountProfile, stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, cloudAudioUpload: s.cloudAudioUpload === true, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s), modelsDir: customModelsDir ?? defaultModels, ...(customModelsDir ? { customModelsDir } : {}), ...(markdownBackupDir ? { markdownBackupDir } : {}) }
   }
   ipcMain.handle('settings:get', read)
   ipcMain.handle('settings:pick-models-dir', async () => {
@@ -77,6 +79,18 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   ipcMain.handle('settings:reset-models-dir', () => {
     updateSettings(d.file, { modelsDir: undefined })
     return defaultModels
+  })
+  ipcMain.handle('settings:pick-markdown-dir', async () => {
+    if (!d.pickFolder) return null
+    const picked = await d.pickFolder(read().markdownBackupDir ?? defaultModels)
+    if (!picked) return null
+    updateSettings(d.file, { markdownBackupDir: picked })
+    d.onMarkdownBackup?.(picked)
+    return picked
+  })
+  ipcMain.handle('settings:clear-markdown-dir', () => {
+    updateSettings(d.file, { markdownBackupDir: undefined })
+    d.onMarkdownBackup?.(undefined)
   })
   // what the person is called in meetings (who "You" is when naming voices); blank: the Mac's full name again
   ipcMain.handle('settings:name', (_e, v: unknown) => {

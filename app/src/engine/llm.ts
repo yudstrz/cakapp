@@ -20,6 +20,7 @@ export function createLlm() {
   let llama: Llama | undefined
   /** the processor alone, when the graphics have no room at all (#57) */
   let cpuLlama: Llama | undefined
+  let embedCpuOnly = false
   let model: LlamaModel | undefined
   let context: LlamaContext | undefined
   /** One sequence for the model's whole life: a request that starts like the last one only reads what's new */
@@ -57,16 +58,29 @@ export function createLlm() {
     unloadEmbed,
     /** each text's embedding, as the model gives it (main cuts it to length and normalises it) */
     async embed(modelPath: string, texts: string[]): Promise<number[][]> {
-      if (embedder?.path !== modelPath) {
-        await unloadEmbed()
-        const l = await getL()
-        const model = await l.loadModel({ modelPath })
-        // a chunk is about 300 words: well inside the model's own 2,048 tokens
-        embedder = { path: modelPath, model, context: await model.createEmbeddingContext({ contextSize: Math.min(2048, model.trainContextSize), ...threads(l) }) }
+      const runWith = async (useCpu: boolean): Promise<number[][]> => {
+        const l = useCpu ? (cpuLlama ??= await getLlama({ gpu: false })) : await getL()
+        if (embedder?.path !== modelPath) {
+          await unloadEmbed()
+          const m = await l.loadModel({ modelPath })
+          // a chunk is about 300 words: well inside the model's own 2,048 tokens
+          embedder = { path: modelPath, model: m, context: await m.createEmbeddingContext({ contextSize: Math.min(2048, m.trainContextSize), ...threads(l) }) }
+        }
+        const out: number[][] = []
+        for (const t of texts) out.push(Array.from((await embedder.context.getEmbeddingFor(t)).vector))
+        return out
       }
-      const out: number[][] = []
-      for (const t of texts) out.push(Array.from((await embedder.context.getEmbeddingFor(t)).vector))
-      return out
+      if (embedCpuOnly) return runWith(true)
+      try {
+        return await runWith(false)
+      } catch (e) {
+        const l = await getL().catch(() => undefined)
+        if (!l?.gpu) throw e
+        embedCpuOnly = true
+        console.warn('notes engine: embedding switched to CPU after GPU memory error:', e instanceof Error ? e.message : String(e))
+        await unloadEmbed().catch(() => {})
+        return runWith(true)
+      }
     },
     /** gpu: what it runs on (cuda, vulkan, metal, or false: the processor alone), for the log */
     async load(modelPath: string, contextSize: number, minContext: number): Promise<{ contextSize: number; gpu: string | false; gpuLayers: number }> {

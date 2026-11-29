@@ -113,6 +113,21 @@ function Card({ m, me, motionProps, chip, onClose }: { m: Meeting; me: string; m
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
   }
+  const removeAttendee = async (index: number) => {
+    const removed = m.attendees[index]
+    if (!removed || !(await save(m.attendees.filter((_, j) => j !== index)))) return
+    const toastId = toasts.add({
+      title: t('Removed {name}', { name: personName(removed.name) }),
+      data: { testId: 'attendee-removed-toast', actionTestId: 'attendee-undo' },
+      actionProps: {
+        children: t('Undo'),
+        onClick: () => {
+          toasts.close(toastId)
+          void save([...m.attendees, removed])
+        },
+      },
+    })
+  }
   // Keep original attendee indices when grouping; an invite lists the person themself once.
   const others = m.attendees.map((p, i) => ({ p, i })).filter(({ p }) => m.ownEmail && p.email ? personEmail(p.email) !== personEmail(m.ownEmail) : !same(p.name, me))
 
@@ -126,7 +141,7 @@ function Card({ m, me, motionProps, chip, onClose }: { m: Meeting; me: string; m
           <h4 className="company-heading" title={group.domain || undefined}>{group.label || t('Other people')}</h4>
           <ul>{group.people.map(({ p, i, mine }) => <Row key={p.email || i} name={personName(p.name)} email={p.email} mine={mine}
             onRename={mine ? undefined : name => window.yogurt.meetings.renameAttendee(m.id, i, name, p)}
-            onRemove={mine ? undefined : () => void save(m.attendees.filter((_, j) => j !== i))} />)}</ul>
+            onRemove={mine ? undefined : () => void removeAttendee(i)} />)}</ul>
         </section>)}
       </div>
       <div className={`border-t border-line ${adding ? 'p-3' : ''}`}>

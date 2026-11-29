@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Gemma4ChatWrapper, type LlamaChatSessionOptions } from 'node-llama-cpp'
 import { createLlm } from '../src/engine/llm'
 
-const fake = vi.hoisted(() => ({ architecture: 'gemma4', sessions: [] as unknown[], loads: [] as unknown[], llamas: [] as unknown[], disposed: 0, contextFails: 0, loadFails: 0, contextError: undefined as (() => Error) | undefined }))
+const fake = vi.hoisted(() => ({ architecture: 'gemma4', sessions: [] as unknown[], loads: [] as unknown[], llamas: [] as unknown[], disposed: 0, contextFails: 0, loadFails: 0, embedFails: 0, embedGpus: [] as Array<string | false>, contextError: undefined as (() => Error) | undefined }))
 vi.mock('node-llama-cpp', async (original) => {
   const actual = await original<typeof import('node-llama-cpp')>()
   const sequence = { contextTokens: [], tokenMeter: { usedInputTokens: 0 }, evaluateWithoutGeneratingNewTokens: async () => {} }
@@ -13,10 +13,19 @@ vi.mock('node-llama-cpp', async (original) => {
       if (fake.loadFails > 0 && o.gpuLayers !== 0) { fake.loadFails--; throw new Error('Failed to load model') }
       return {
         fileInfo: { metadata: { general: { architecture: fake.architecture } } }, gpuLayers: o.gpuLayers === 0 || opts?.gpu === false ? 0 : 20,
+        trainContextSize: 2048,
         tokenize: () => [], dispose: async () => { fake.disposed++ },
         createContext: async () => {
           if (fake.contextFails > 0) { fake.contextFails--; throw fake.contextError?.() ?? new actual.InsufficientMemoryError('A context size of 8192 is too large for the available VRAM') }
           return { contextSize: 8192, getSequence: () => sequence, dispose: async () => {} }
+        },
+        createEmbeddingContext: async () => {
+          fake.embedGpus.push(opts?.gpu === false ? false : 'vulkan')
+          if (fake.embedFails > 0 && opts?.gpu !== false) {
+            fake.embedFails--
+            throw new actual.InsufficientMemoryError('VK_ERROR_OUT_OF_DEVICE_MEMORY')
+          }
+          return { getEmbeddingFor: async () => ({ vector: new Float32Array([0.5, 0.5]) }), dispose: async () => {} }
         },
       }
     } }),
@@ -30,7 +39,7 @@ vi.mock('node-llama-cpp', async (original) => {
   }
 })
 
-beforeEach(() => { fake.sessions.length = 0; fake.loads.length = 0; fake.llamas.length = 0; fake.disposed = 0; fake.contextFails = 0; fake.loadFails = 0; fake.contextError = undefined })
+beforeEach(() => { fake.sessions.length = 0; fake.loads.length = 0; fake.llamas.length = 0; fake.disposed = 0; fake.contextFails = 0; fake.loadFails = 0; fake.embedFails = 0; fake.embedGpus.length = 0; fake.contextError = undefined })
 
 describe('model prompt wrapper', () => {
   it.each(['gemma4', 'qwen3', 'gpt-oss'])('preload and answers use the same format for %s', async (architecture) => {
@@ -103,5 +112,19 @@ describe('too little room on the graphics card for the notes', () => {
   it('generic VRAM/CUDA allocation errors also fall back to CPU (#165)', async () => {
     fake.loadFails = 2; fake.contextError = () => new Error('CUDA out of memory allocating buffer')
     expect(await createLlm().load('fixture.gguf', 32768, 8192)).toMatchObject({ gpu: false, gpuLayers: 0 })
+  })
+  it('switches meeting search embeddings to CPU permanently after GPU memory exhaustion', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fake.embedFails = 1
+    const llm = createLlm()
+    const vec1 = await llm.embed('embed-a.gguf', ['hello world'])
+    expect(vec1).toHaveLength(1)
+    expect(fake.embedGpus).toEqual(['vulkan', false])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('embedding switched to CPU'), expect.any(String))
+
+    // Subsequent embed calls go straight to CPU without retrying GPU
+    await llm.embed('embed-b.gguf', ['second query'])
+    expect(fake.embedGpus).toEqual(['vulkan', false, false])
+    warn.mockRestore()
   })
 })

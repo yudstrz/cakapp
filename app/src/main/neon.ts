@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless'
+import { sanitizeLog } from './byokKey'
 import { loadAppEnv } from './env'
 import type { Folder, Meeting, Notes, Segment } from './store'
 
@@ -41,7 +42,7 @@ export async function checkNeonHealth(): Promise<{ ok: boolean; timestamp?: stri
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: sanitizeLog(err instanceof Error ? err.message : String(err)),
     }
   }
 }
@@ -130,87 +131,260 @@ export async function initNeonSchema(): Promise<void> {
       PRIMARY KEY (meeting_id, chunk_index)
     )
   `
+  await sql`
+    CREATE TABLE IF NOT EXISTS workspace_members (
+      workspace_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      user_id TEXT,
+      role TEXT NOT NULL DEFAULT 'viewer',
+      invited_by TEXT,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      PRIMARY KEY (workspace_id, email)
+    )
+  `
   await sql`CREATE INDEX IF NOT EXISTS idx_meetings_user ON meetings(user_id)`
   await sql`CREATE INDEX IF NOT EXISTS idx_transcripts_meeting ON transcripts(meeting_id)`
   await sql`CREATE INDEX IF NOT EXISTS idx_folders_user ON folders(user_id)`
 
-  // Enable Row Level Security (RLS) on all user data tables
-  await sql`ALTER TABLE profiles ENABLE ROW LEVEL SECURITY`
-  await sql`ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY`
-  await sql`ALTER TABLE folders ENABLE ROW LEVEL SECURITY`
-  await sql`ALTER TABLE meetings ENABLE ROW LEVEL SECURITY`
-  await sql`ALTER TABLE transcripts ENABLE ROW LEVEL SECURITY`
-  await sql`ALTER TABLE notes ENABLE ROW LEVEL SECURITY`
-
-  // Create default permissive policies for authenticated access if not present
-  try {
-    await sql`CREATE POLICY profiles_all ON profiles FOR ALL USING (true)`
-  } catch { /* already exists */ }
-  try {
-    await sql`CREATE POLICY workspaces_all ON workspaces FOR ALL USING (true)`
-  } catch { /* already exists */ }
-  try {
-    await sql`CREATE POLICY folders_all ON folders FOR ALL USING (true)`
-  } catch { /* already exists */ }
-  try {
-    await sql`CREATE POLICY meetings_all ON meetings FOR ALL USING (true)`
-  } catch { /* already exists */ }
-  try {
-    await sql`CREATE POLICY transcripts_all ON transcripts FOR ALL USING (true)`
-  } catch { /* already exists */ }
-  try {
-    await sql`CREATE POLICY notes_all ON notes FOR ALL USING (true)`
-  } catch { /* already exists */ }
+  await ensureNeonRls(sql)
   schemaInitialized = true
 }
 
+async function ensureNeonRls(sql: NeonQueryFunction<false, false>): Promise<void> {
+  await sql`
+    DO $$
+    DECLARE
+      tbl TEXT;
+      pol RECORD;
+    BEGIN
+      PERFORM pg_advisory_xact_lock(9283741);
+
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cakapp_tenant') THEN
+        CREATE ROLE cakapp_tenant NOLOGIN NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+      END IF;
+      EXECUTE format('GRANT cakapp_tenant TO %I', current_user);
+
+      GRANT USAGE ON SCHEMA public TO cakapp_tenant;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+        profiles, folders, meetings, transcripts, notes, workspaces, workspace_members, meeting_audio_chunks
+        TO cakapp_tenant;
+      GRANT USAGE, SELECT ON SEQUENCE transcripts_id_seq TO cakapp_tenant;
+
+      CREATE OR REPLACE FUNCTION cakapp_current_uid() RETURNS TEXT LANGUAGE sql STABLE AS $f$
+        SELECT NULLIF(current_setting('app.current_user_id', true), '');
+      $f$;
+      CREATE OR REPLACE FUNCTION cakapp_current_email() RETURNS TEXT LANGUAGE sql STABLE AS $f$
+        SELECT lower(NULLIF(current_setting('app.current_user_email', true), ''));
+      $f$;
+      CREATE OR REPLACE FUNCTION cakapp_ws_role(ws_id TEXT) RETURNS TEXT
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f$
+        SELECT CASE
+          WHEN ws_id IS NULL OR cakapp_current_uid() IS NULL THEN NULL
+          WHEN EXISTS (SELECT 1 FROM workspaces w WHERE w.id = ws_id AND w.owner_id = cakapp_current_uid()) THEN 'owner'
+          ELSE (
+            SELECT wm.role FROM workspace_members wm
+            WHERE wm.workspace_id = ws_id
+              AND (wm.user_id = cakapp_current_uid() OR (cakapp_current_email() IS NOT NULL AND lower(wm.email) = cakapp_current_email()))
+            LIMIT 1
+          )
+        END;
+      $f$;
+
+      FOR tbl IN SELECT unnest(ARRAY[
+        'profiles', 'folders', 'meetings', 'transcripts', 'notes', 'workspaces', 'workspace_members', 'meeting_audio_chunks'
+      ]) LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
+        FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = tbl LOOP
+          EXECUTE format('DROP POLICY IF EXISTS %I ON %I', pol.policyname, tbl);
+        END LOOP;
+      END LOOP;
+
+      CREATE POLICY profiles_tenant ON profiles FOR ALL
+        USING (id = cakapp_current_uid())
+        WITH CHECK (id = cakapp_current_uid());
+
+      CREATE POLICY folders_tenant ON folders FOR ALL
+        USING (user_id = cakapp_current_uid())
+        WITH CHECK (user_id = cakapp_current_uid());
+
+      CREATE POLICY workspaces_select ON workspaces FOR SELECT
+        USING (owner_id = cakapp_current_uid() OR cakapp_ws_role(id) IS NOT NULL);
+      CREATE POLICY workspaces_insert ON workspaces FOR INSERT
+        WITH CHECK (owner_id = cakapp_current_uid());
+      CREATE POLICY workspaces_update ON workspaces FOR UPDATE
+        USING (owner_id = cakapp_current_uid())
+        WITH CHECK (owner_id = cakapp_current_uid());
+      CREATE POLICY workspaces_delete ON workspaces FOR DELETE
+        USING (owner_id = cakapp_current_uid());
+
+      CREATE POLICY workspace_members_select ON workspace_members FOR SELECT
+        USING (cakapp_ws_role(workspace_id) IS NOT NULL);
+      CREATE POLICY workspace_members_write ON workspace_members FOR ALL
+        USING (cakapp_ws_role(workspace_id) = 'owner')
+        WITH CHECK (cakapp_ws_role(workspace_id) = 'owner');
+
+      CREATE POLICY meetings_select ON meetings FOR SELECT
+        USING (
+          user_id = cakapp_current_uid()
+          OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IS NOT NULL)
+          OR (share_mode = 'public' AND share_token IS NOT NULL AND share_token = NULLIF(current_setting('app.share_token', true), ''))
+        );
+      CREATE POLICY meetings_insert ON meetings FOR INSERT
+        WITH CHECK (user_id = cakapp_current_uid());
+      CREATE POLICY meetings_update ON meetings FOR UPDATE
+        USING (
+          user_id = cakapp_current_uid()
+          OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IN ('owner', 'editor'))
+        )
+        WITH CHECK (
+          user_id = cakapp_current_uid()
+          OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IN ('owner', 'editor'))
+        );
+      CREATE POLICY meetings_delete ON meetings FOR DELETE
+        USING (user_id = cakapp_current_uid());
+
+      CREATE POLICY transcripts_select ON transcripts FOR SELECT
+        USING (EXISTS (SELECT 1 FROM meetings m WHERE m.id = meeting_id));
+      CREATE POLICY transcripts_write ON transcripts FOR ALL
+        USING (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ))
+        WITH CHECK (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ));
+
+      CREATE POLICY notes_select ON notes FOR SELECT
+        USING (EXISTS (SELECT 1 FROM meetings m WHERE m.id = meeting_id));
+      CREATE POLICY notes_write ON notes FOR ALL
+        USING (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ))
+        WITH CHECK (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ));
+
+      CREATE POLICY audio_select ON meeting_audio_chunks FOR SELECT
+        USING (EXISTS (SELECT 1 FROM meetings m WHERE m.id = meeting_id));
+      CREATE POLICY audio_write ON meeting_audio_chunks FOR ALL
+        USING (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ))
+        WITH CHECK (EXISTS (
+          SELECT 1 FROM meetings m WHERE m.id = meeting_id
+            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+        ));
+
+      IF to_regclass('public.sessions') IS NOT NULL THEN
+        ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE sessions FORCE ROW LEVEL SECURITY;
+        FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'sessions' LOOP
+          EXECUTE format('DROP POLICY IF EXISTS %I ON sessions', pol.policyname);
+        END LOOP;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE sessions TO cakapp_tenant;
+        CREATE POLICY sessions_tenant ON sessions FOR ALL
+          USING (user_id = cakapp_current_uid())
+          WITH CHECK (user_id = cakapp_current_uid());
+      END IF;
+    END$$;
+  `
+}
+
+async function runNeonRls<T extends unknown[]>(
+  sql: NeonQueryFunction<false, false>,
+  userId: string,
+  buildQueries: () => { [K in keyof T]: ReturnType<NeonQueryFunction<false, false>> },
+): Promise<T> {
+  if (typeof sql.transaction !== 'function') {
+    return Promise.all(buildQueries()) as Promise<T>
+  }
+  const results = await sql.transaction([
+    sql`SET LOCAL ROLE cakapp_tenant`,
+    sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+    sql`SELECT set_config('app.current_user_email', '', true)`,
+    sql`SELECT set_config('app.share_token', '', true)`,
+    ...buildQueries(),
+  ])
+  return results.slice(4) as T
+}
+
 export async function syncMeetingToNeon(m: Meeting, segments: Segment[] = [], notes?: Notes | null): Promise<boolean> {
-  if (!isNeonConfigured()) return false
+  if (!isNeonConfigured() || !m.userId) return false
   try {
     await initNeonSchema()
     const sql = getNeonClient()
+    const existing = (await sql`SELECT user_id FROM meetings WHERE id = ${m.id} LIMIT 1`) as Array<{ user_id?: string | null }>
+    if (existing.length > 0 && existing[0].user_id !== m.userId) {
+      console.error(`[neon] Refusing cross-tenant overwrite for meeting ${m.id}`)
+      return false
+    }
+
     const attendeesJson = JSON.stringify(m.attendees ?? [])
+    await runNeonRls(sql, m.userId, () => {
+      const queries: Array<ReturnType<typeof sql>> = [
+        sql`
+          INSERT INTO meetings (
+            id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, updated_at
+          ) VALUES (
+            ${m.id}, ${m.userId}, ${m.title}, ${m.startedAt}, ${m.endedAt ?? null},
+            ${m.eventId ?? null}, ${m.app ?? null}, ${attendeesJson}::jsonb, ${m.state},
+            ${m.language ?? null}, now()
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            user_id = COALESCE(meetings.user_id, ${m.userId}),
+            title = EXCLUDED.title,
+            ended_at = EXCLUDED.ended_at,
+            attendees = EXCLUDED.attendees,
+            state = EXCLUDED.state,
+            language = EXCLUDED.language,
+            updated_at = now()
+        ` as unknown as ReturnType<typeof sql>,
+      ]
 
-    await sql`
-      INSERT INTO meetings (
-        id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, updated_at
-      ) VALUES (
-        ${m.id}, ${m.userId ?? null}, ${m.title}, ${m.startedAt}, ${m.endedAt ?? null},
-        ${m.eventId ?? null}, ${m.app ?? null}, ${attendeesJson}::jsonb, ${m.state},
-        ${m.language ?? null}, now()
-      )
-      ON CONFLICT (id) DO UPDATE SET
-        title = EXCLUDED.title,
-        ended_at = EXCLUDED.ended_at,
-        attendees = EXCLUDED.attendees,
-        state = EXCLUDED.state,
-        language = EXCLUDED.language,
-        updated_at = now()
-    `
-
-    if (segments.length > 0) {
-      await sql`DELETE FROM transcripts WHERE meeting_id = ${m.id}`
-      for (const seg of segments) {
-        await sql`
-          INSERT INTO transcripts (meeting_id, track, start_ms, end_ms, text, speaker)
-          VALUES (${m.id}, ${seg.track}, ${seg.startMs}, ${seg.endMs}, ${seg.text}, ${seg.speaker ?? null})
-        `
+      if (segments.length > 0) {
+        const rowsJson = JSON.stringify(
+          segments.map((seg) => ({
+            track: seg.track,
+            start_ms: seg.startMs,
+            end_ms: seg.endMs,
+            text: seg.text,
+            speaker: seg.speaker ?? null,
+          })),
+        )
+        queries.push(
+          sql`DELETE FROM transcripts WHERE meeting_id = ${m.id}` as unknown as ReturnType<typeof sql>,
+          sql`
+            INSERT INTO transcripts (meeting_id, track, start_ms, end_ms, text, speaker)
+            SELECT ${m.id}, r.track, r.start_ms, r.end_ms, r.text, r.speaker
+            FROM jsonb_to_recordset(${rowsJson}::jsonb)
+              AS r(track text, start_ms int, end_ms int, text text, speaker text)
+          ` as unknown as ReturnType<typeof sql>,
+        )
       }
-    }
 
-    if (notes) {
-      await sql`
-        INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
-        VALUES (${m.id}, ${notes.mine ?? ''}, ${notes.enhanced ?? null}, now())
-        ON CONFLICT (meeting_id) DO UPDATE SET
-          mine = EXCLUDED.mine,
-          enhanced = EXCLUDED.enhanced,
-          updated_at = now()
-      `
-    }
+      if (notes) {
+        queries.push(
+          sql`
+            INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
+            VALUES (${m.id}, ${notes.mine ?? ''}, ${notes.enhanced ?? null}, now())
+            ON CONFLICT (meeting_id) DO UPDATE SET
+              mine = EXCLUDED.mine,
+              enhanced = EXCLUDED.enhanced,
+              updated_at = now()
+          ` as unknown as ReturnType<typeof sql>,
+        )
+      }
+
+      return queries
+    })
     return true
   } catch (err) {
-    console.error('Failed to sync meeting to Neon:', err)
+    console.error('Failed to sync meeting to Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return false
   }
 }
@@ -227,78 +401,103 @@ export async function syncMeetingAudioToNeon(meetingId: string, filePath: string
 
     await initNeonSchema()
     const sql = getNeonClient()
+    const ownerRows = (await sql`SELECT user_id FROM meetings WHERE id = ${meetingId} LIMIT 1`) as Array<{ user_id?: string | null }>
+    const ownerId = ownerRows[0]?.user_id
+    if (!ownerId) return false
+
     const buf = readFileSync(filePath)
     const totalChunks = Math.ceil(buf.length / MAX_AUDIO_CHUNK_BYTES)
 
-    await sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${meetingId}`
-    for (let i = 0; i < totalChunks; i++) {
-      const start = i * MAX_AUDIO_CHUNK_BYTES
-      const slice = buf.subarray(start, Math.min(start + MAX_AUDIO_CHUNK_BYTES, buf.length))
-      const b64 = slice.toString('base64')
-      await sql`
-        INSERT INTO meeting_audio_chunks (meeting_id, chunk_index, mime_type, data, total_bytes)
-        VALUES (${meetingId}, ${i}, ${mimeType}, decode(${b64}, 'base64'), ${buf.length})
-        ON CONFLICT (meeting_id, chunk_index)
-        DO UPDATE SET mime_type = EXCLUDED.mime_type, data = EXCLUDED.data, total_bytes = EXCLUDED.total_bytes
-      `
-    }
-
-    await sql`
-      UPDATE meetings
-      SET audio_url = ${`/api/meetings/${meetingId}/audio`},
-          audio_mime = ${mimeType},
-          updated_at = now()
-      WHERE id = ${meetingId}
-    `
+    await runNeonRls(sql, ownerId, () => {
+      const queries: Array<ReturnType<typeof sql>> = [
+        sql`DELETE FROM meeting_audio_chunks WHERE meeting_id = ${meetingId}` as unknown as ReturnType<typeof sql>,
+      ]
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * MAX_AUDIO_CHUNK_BYTES
+        const slice = buf.subarray(start, Math.min(start + MAX_AUDIO_CHUNK_BYTES, buf.length))
+        const b64 = slice.toString('base64')
+        queries.push(
+          sql`
+            INSERT INTO meeting_audio_chunks (meeting_id, chunk_index, mime_type, data, total_bytes)
+            VALUES (${meetingId}, ${i}, ${mimeType}, decode(${b64}, 'base64'), ${buf.length})
+            ON CONFLICT (meeting_id, chunk_index)
+            DO UPDATE SET mime_type = EXCLUDED.mime_type, data = EXCLUDED.data, total_bytes = EXCLUDED.total_bytes
+          ` as unknown as ReturnType<typeof sql>,
+        )
+      }
+      queries.push(
+        sql`
+          UPDATE meetings
+          SET audio_url = ${`/api/meetings/${meetingId}/audio`},
+              audio_mime = ${mimeType},
+              updated_at = now()
+          WHERE id = ${meetingId}
+        ` as unknown as ReturnType<typeof sql>,
+      )
+      return queries
+    })
     return true
   } catch (err) {
-    console.error('Failed to upload meeting audio to Neon:', err)
+    console.error('Failed to upload meeting audio to Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return false
   }
 }
 
 export async function syncFolderToNeon(folder: Folder, userId?: string | null): Promise<boolean> {
-  if (!isNeonConfigured()) return false
+  if (!isNeonConfigured() || !userId) return false
   try {
     await initNeonSchema()
     const sql = getNeonClient()
-    await sql`
-      INSERT INTO folders (id, user_id, name, color, icon, created_at)
-      VALUES (${folder.id}, ${userId ?? null}, ${folder.name}, ${folder.color}, ${folder.icon}, to_timestamp(${folder.createdAt / 1000}))
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name,
-        color = EXCLUDED.color,
-        icon = EXCLUDED.icon
-    `
+    const existing = (await sql`SELECT user_id FROM folders WHERE id = ${folder.id} LIMIT 1`) as Array<{ user_id?: string | null }>
+    if (existing.length > 0 && existing[0].user_id !== userId) return false
+
+    await runNeonRls(sql, userId, () => [
+      sql`
+        INSERT INTO folders (id, user_id, name, color, icon, created_at)
+        VALUES (${folder.id}, ${userId}, ${folder.name}, ${folder.color}, ${folder.icon}, to_timestamp(${folder.createdAt / 1000}))
+        ON CONFLICT (id) DO UPDATE SET
+          user_id = COALESCE(folders.user_id, ${userId}),
+          name = EXCLUDED.name,
+          color = EXCLUDED.color,
+          icon = EXCLUDED.icon
+      ` as unknown as ReturnType<typeof sql>,
+    ])
     return true
   } catch (err) {
-    console.error('Failed to sync folder to Neon:', err)
+    console.error('Failed to sync folder to Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return false
   }
 }
 
-export async function deleteFolderFromNeon(id: string): Promise<boolean> {
-  if (!isNeonConfigured()) return false
+export async function deleteFolderFromNeon(id: string, userId?: string | null): Promise<boolean> {
+  if (!isNeonConfigured() || !userId) return false
   try {
     await initNeonSchema()
     const sql = getNeonClient()
-    await sql`DELETE FROM folders WHERE id = ${id}`
+    await runNeonRls(sql, userId, () => [
+      sql`DELETE FROM folders WHERE id = ${id} AND user_id = ${userId}` as unknown as ReturnType<typeof sql>,
+    ])
     return true
   } catch (err) {
-    console.error('Failed to delete folder from Neon:', err)
+    console.error('Failed to delete folder from Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return false
   }
 }
 
 export async function fetchFoldersFromNeon(userId?: string | null): Promise<Folder[]> {
-  if (!isNeonConfigured()) return []
+  if (!isNeonConfigured() || !userId) return []
   try {
     await initNeonSchema()
     const sql = getNeonClient()
-    const rows = userId
-      ? await sql`SELECT id, name, color, icon, EXTRACT(EPOCH FROM created_at) * 1000 AS created_at FROM folders WHERE user_id = ${userId} OR user_id IS NULL ORDER BY created_at ASC`
-      : await sql`SELECT id, name, color, icon, EXTRACT(EPOCH FROM created_at) * 1000 AS created_at FROM folders ORDER BY created_at ASC`
-    return (rows as Array<Record<string, unknown>>).map((r) => ({
+    const [rows] = await runNeonRls<[Array<Record<string, unknown>>]>(sql, userId, () => [
+      sql`
+        SELECT id, name, color, icon, EXTRACT(EPOCH FROM created_at) * 1000 AS created_at
+        FROM folders
+        WHERE user_id = ${userId}
+        ORDER BY created_at ASC
+      ` as unknown as ReturnType<typeof sql>,
+    ])
+    return rows.map((r) => ({
       id: String(r.id),
       name: String(r.name),
       color: (r.color as Folder['color']) ?? 'default',
@@ -307,7 +506,7 @@ export async function fetchFoldersFromNeon(userId?: string | null): Promise<Fold
       count: 0,
     }))
   } catch (err) {
-    console.error('Failed to fetch folders from Neon:', err)
+    console.error('Failed to fetch folders from Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return []
   }
 }
@@ -318,84 +517,88 @@ export async function fetchMeetingsFromNeon(userId?: string | null, since?: numb
   notes: Notes | null
   updatedAt: number
 }>> {
-  if (!isNeonConfigured()) return []
+  if (!isNeonConfigured() || !userId) return []
   try {
     await initNeonSchema()
     const sql = getNeonClient()
     const sinceTimestamp = since ? new Date(since).toISOString() : new Date(0).toISOString()
-    const meetingRows = userId
-      ? await sql`
-          SELECT id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, sync_version,
-                 EXTRACT(EPOCH FROM updated_at) * 1000 AS updated_at_ms
-          FROM meetings
-          WHERE (user_id = ${userId} OR user_id IS NULL) AND updated_at >= ${sinceTimestamp}::timestamptz
-          ORDER BY started_at DESC
-        `
-      : await sql`
-          SELECT id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, sync_version,
-                 EXTRACT(EPOCH FROM updated_at) * 1000 AS updated_at_ms
-          FROM meetings
-          WHERE updated_at >= ${sinceTimestamp}::timestamptz
-          ORDER BY started_at DESC
-        `
+    const [meetingRows] = await runNeonRls<[Array<Record<string, unknown>>]>(sql, userId, () => [
+      sql`
+        SELECT id, user_id, title, started_at, ended_at, event_id, app, attendees, state, language, sync_version,
+               EXTRACT(EPOCH FROM updated_at) * 1000 AS updated_at_ms
+        FROM meetings
+        WHERE user_id = ${userId} AND updated_at >= ${sinceTimestamp}::timestamptz
+        ORDER BY started_at DESC
+      ` as unknown as ReturnType<typeof sql>,
+    ])
 
-    const results: Array<{ meeting: Meeting; segments: Segment[]; notes: Notes | null; updatedAt: number }> = []
+    const meetingIds = meetingRows.map((r) => String(r.id))
+    if (meetingIds.length === 0) return []
 
-    for (const r of meetingRows as Array<Record<string, unknown>>) {
-      const meetingId = String(r.id)
-      const transcriptRows = await sql`
-        SELECT id, track, start_ms, end_ms, text, speaker
+    const [transcriptRows, noteRows] = await runNeonRls<
+      [Array<Record<string, unknown>>, Array<Record<string, unknown>>]
+    >(sql, userId, () => [
+      sql`
+        SELECT id, meeting_id, track, start_ms, end_ms, text, speaker
         FROM transcripts
-        WHERE meeting_id = ${meetingId}
+        WHERE meeting_id = ANY(${meetingIds})
         ORDER BY start_ms ASC
-      `
-      const noteRows = await sql`
-        SELECT mine, enhanced
+      ` as unknown as ReturnType<typeof sql>,
+      sql`
+        SELECT meeting_id, mine, enhanced
         FROM notes
-        WHERE meeting_id = ${meetingId}
-      `
+        WHERE meeting_id = ANY(${meetingIds})
+      ` as unknown as ReturnType<typeof sql>,
+    ])
 
-      const attendees = Array.isArray(r.attendees) ? r.attendees : []
-      const meeting: Meeting = {
-        id: meetingId,
-        title: String(r.title ?? 'Untitled'),
-        startedAt: Number(r.started_at),
-        endedAt: r.ended_at ? Number(r.ended_at) : null,
-        eventId: r.event_id ? String(r.event_id) : null,
-        app: r.app ? String(r.app) : null,
-        attendees,
-        state: r.state as Meeting['state'],
-        language: r.language ? String(r.language) : null,
-        titleSource: 'user',
-        userId: r.user_id ? String(r.user_id) : null,
-      }
-
-      const segments: Segment[] = (transcriptRows as Array<Record<string, unknown>>).map((tr) => ({
+    const segsByMeeting = new Map<string, Segment[]>()
+    for (const tr of transcriptRows) {
+      const mid = String(tr.meeting_id)
+      const list = segsByMeeting.get(mid) ?? []
+      list.push({
         id: Number(tr.id),
-        meetingId,
+        meetingId: mid,
         track: tr.track as Segment['track'],
         startMs: Number(tr.start_ms),
         endMs: Number(tr.end_ms),
         text: String(tr.text),
         speaker: tr.speaker ? String(tr.speaker) : null,
-      }))
+      })
+      segsByMeeting.set(mid, list)
+    }
 
-      const notes: Notes | null = noteRows.length > 0 ? {
-        mine: String((noteRows[0] as Record<string, unknown>).mine ?? ''),
-        enhanced: (noteRows[0] as Record<string, unknown>).enhanced ? String((noteRows[0] as Record<string, unknown>).enhanced) : null,
+    const notesByMeeting = new Map<string, Notes>()
+    for (const nr of noteRows) {
+      notesByMeeting.set(String(nr.meeting_id), {
+        mine: String(nr.mine ?? ''),
+        enhanced: nr.enhanced ? String(nr.enhanced) : null,
         edited: false,
-      } : null
-
-      results.push({
-        meeting,
-        segments,
-        notes,
-        updatedAt: Number(r.updated_at_ms) || Date.now(),
       })
     }
-    return results
+
+    return meetingRows.map((r) => {
+      const meetingId = String(r.id)
+      return {
+        meeting: {
+          id: meetingId,
+          title: String(r.title ?? 'Untitled'),
+          startedAt: Number(r.started_at),
+          endedAt: r.ended_at ? Number(r.ended_at) : null,
+          eventId: r.event_id ? String(r.event_id) : null,
+          app: r.app ? String(r.app) : null,
+          attendees: Array.isArray(r.attendees) ? r.attendees : [],
+          state: r.state as Meeting['state'],
+          language: r.language ? String(r.language) : null,
+          titleSource: 'user',
+          userId: r.user_id ? String(r.user_id) : userId,
+        },
+        segments: segsByMeeting.get(meetingId) ?? [],
+        notes: notesByMeeting.get(meetingId) ?? null,
+        updatedAt: Number(r.updated_at_ms) || Date.now(),
+      }
+    })
   } catch (err) {
-    console.error('Failed to fetch meetings from Neon:', err)
+    console.error('Failed to fetch meetings from Neon:', sanitizeLog(err instanceof Error ? err.message : String(err)))
     return []
   }
 }

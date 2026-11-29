@@ -2,6 +2,8 @@ import { migrateMeetingChats } from './library/store'
 import backupFormat from '../shared/backupFormat.json'
 import { backfillPeople, mergePeople } from './people'
 import { ownAddress } from '../shared/people'
+import { fileNameFor, toMarkdownFile } from '../shared/exportNotes'
+import type { Store } from './store'
 import { constants, existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -228,4 +230,73 @@ export async function importBackup(o: { db: DatabaseSync; meetingsDir: string; z
     try { from?.close() } catch (e) { console.warn('backup database close failed', e) }
     if (work) await cleanup(work)
   }
+}
+
+/** Continuously mirrors non-trashed active-account meetings as updated Markdown files in a chosen folder (Obsidian, Dropbox, Google Drive). */
+export function createMarkdownFolderSync(o: {
+  dir: () => string | undefined
+  store: Pick<Store, 'meeting' | 'meetings' | 'notes' | 'segments'>
+  userId: () => string | null
+  includeCredit: () => boolean
+}) {
+  const written = new Map<string, string>()
+  const timers = new Map<string, NodeJS.Timeout>()
+
+  const syncOne = async (id: string) => {
+    const folder = o.dir()?.trim()
+    if (!folder) return
+    const m = o.store.meeting(id)
+    const activeUser = o.userId()
+    const owned = m && (!m.userId || m.userId === activeUser)
+    const notes = m ? o.store.notes(id) : { mine: '', enhanced: null, edited: false }
+    const text = (notes.enhanced ?? notes.mine ?? '').trim()
+    const segs = m ? o.store.segments(id) : []
+    if (!m || !owned || m.trashedAt != null || (!text && segs.length === 0)) {
+      const prev = written.get(id)
+      if (prev) {
+        written.delete(id)
+        await rm(join(folder, prev), { force: true }).catch(() => {})
+      }
+      return
+    }
+
+    const base = fileNameFor(m.title, m.startedAt)
+    const prev = written.get(id)
+    let name = base
+    // Disambiguate when a different meeting already holds the same title+date filename.
+    if (prev !== base && existsSync(join(folder, base))) {
+      const heldByOther = [...written.entries()].some(([otherId, otherName]) => otherId !== id && otherName === base)
+      if (heldByOther) name = base.replace(/\.md$/, ` (${m.id.slice(0, 6)}).md`)
+    }
+
+    await mkdir(folder, { recursive: true })
+    const md = toMarkdownFile(m, text, segs, o.includeCredit())
+    const target = join(folder, name)
+    const tmp = `${target}.tmp-${process.pid}`
+    await writeFile(tmp, md, 'utf8')
+    await rename(tmp, target)
+    if (prev && prev !== name) await rm(join(folder, prev), { force: true }).catch(() => {})
+    written.set(id, name)
+  }
+
+  const schedule = (id: string) => {
+    if (!o.dir()?.trim()) return
+    clearTimeout(timers.get(id))
+    const timer = setTimeout(() => {
+      timers.delete(id)
+      void syncOne(id).catch((e) => console.warn('markdown backup write failed', e))
+    }, 400)
+    timer.unref?.()
+    timers.set(id, timer)
+  }
+
+  const syncAll = async () => {
+    if (!o.dir()?.trim()) return
+    for (const m of o.store.meetings({ limit: 5000 })) {
+      await syncOne(m.id).catch((e) => console.warn('markdown backup write failed', e))
+    }
+  }
+
+  const clearTimers = () => { for (const t of timers.values()) clearTimeout(t); timers.clear() }
+  return { syncOne, schedule, syncAll, clearTimers }
 }

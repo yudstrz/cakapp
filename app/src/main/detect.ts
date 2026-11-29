@@ -53,7 +53,7 @@ const APPS_BY_OS: Record<string, CallApp[]> = {
     ...named('Webex', ['webex.exe', 'ciscocollabhost.exe', 'atmgr.exe', 'webexmta.exe']), ...named('Slack', ['slack.exe']),
     ...named('Discord', ['discord.exe']), ...named('WhatsApp', ['whatsapp.exe', 'whatsapp.root.exe']),
     ...named('Chrome', ['chrome.exe'], true), ...named('Edge', ['msedge.exe'], true), ...named('Firefox', ['firefox.exe'], true),
-    ...named('Brave', ['brave.exe'], true), ...named('Arc', ['arc.exe'], true), ...named('Opera', ['opera.exe'], true), ...named('Vivaldi', ['vivaldi.exe'], true),
+    ...named('Brave', ['brave.exe'], true), ...named('Arc', ['arc.exe'], true), ...named('Dia', ['dia.exe'], true), ...named('Opera', ['opera.exe'], true), ...named('Vivaldi', ['vivaldi.exe'], true),
   ],
   linux: [
     ...named('Zoom', ['zoom', 'us.zoom.Zoom']), ...named('Teams', ['teams-for-linux', 'com.github.IsmaelMartinez.teams_for_linux']),

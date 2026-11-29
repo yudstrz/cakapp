@@ -13,16 +13,39 @@ export function maskApiKey(key: string): string {
   return `${clean.slice(0, 4)}••••••••${clean.slice(-4)}`
 }
 
+const ENV_SECRET_NAMES = [
+  'DATABASE_URL',
+  'DATABASE_URL_UNPOOLED',
+  'GEMINI_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'BETTER_AUTH_SECRET',
+  'SUPABASE_ANON_KEY',
+  'VITE_SUPABASE_ANON_KEY',
+] as const
+
 export function sanitizeLog(msg: string): string {
   let out = msg
     .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[REDACTED_ANTHROPIC_KEY]')
     .replace(/sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED_OPENAI_KEY]')
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_GEMINI_KEY]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/gsk_[A-Za-z0-9_-]{16,}/g, '[REDACTED_API_KEY]')
+    .replace(/postgres(?:ql)?:\/\/[^\s'"`<>]+/gi, 'postgresql://[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/([?#&](?:token|access_token|refresh_token|id_token|code|secret|api_key|apikey)=)[^&#\s"'`]+/gi, '$1[REDACTED]')
+    .replace(/((?:__Secure-)?better-auth\.session_token|__Secure-better-auth\.electron|better-auth\.electron|x-byok-api-key)\s*[:=]\s*[^\s;"'\n\r,}]+/gi, '$1=[REDACTED]')
+    .replace(/(Cookie\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(/("(?:token|accessToken|refreshToken|password|password_hash|apiKey|secret|cookie)"\s*:\s*")[^"]+(")/gi, '$1[REDACTED]$2')
 
   for (const val of sessionByokKeys.values()) {
     if (val.length >= 8 && out.includes(val)) {
       out = out.split(val).join('[REDACTED_BYOK_KEY]')
+    }
+  }
+  for (const name of ENV_SECRET_NAMES) {
+    const val = process.env[name]?.trim()
+    if (val && val.length >= 8 && out.includes(val)) {
+      out = out.split(val).join('[REDACTED_ENV_SECRET]')
     }
   }
   return out

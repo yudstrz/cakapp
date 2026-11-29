@@ -24,3 +24,26 @@ it('moves main.log to main.old.log when crossing maxBytes so morning logs stay i
   expect(readFileSync(oldFile, 'utf8')).toContain('morning-entry-')
   expect(readFileSync(file, 'utf8')).toBe('afternoon-entry\n')
 })
+
+it('strips bearer tokens, API keys, cookies, Postgres URLs, and deep-link tokens before logging', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'Cakapp-log-redact-')); dirs.push(dir)
+  const file = join(dir, 'main.log')
+  const line = logLine('warn', [
+    'Auth debug: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret_payload',
+    'Cookie: better-auth.session_token=s3cr3t_cookie_val; theme=dark',
+    'db=postgresql://neondb_owner:npg_superSecretPass@ep-example.neon.tech/neondb?sslmode=require',
+    'key=AIzaSyDummyKeyValue1234567890abcd sk-ant-api03-secret123456',
+    'uri=com.cakapp.app://auth#token=top_secret_dl_token&access_token=tok2',
+  ], new Date('2026-11-29T10:00:00Z'))
+
+  writeLog(file, line, 1024 * 1024)
+  const written = readFileSync(file, 'utf8')
+  expect(written).not.toContain('secret_payload')
+  expect(written).not.toContain('s3cr3t_cookie_val')
+  expect(written).not.toContain('npg_superSecretPass')
+  expect(written).not.toContain('AIzaSyDummyKeyValue1234567890abcd')
+  expect(written).not.toContain('sk-ant-api03-secret123456')
+  expect(written).not.toContain('top_secret_dl_token')
+  expect(written).not.toContain('tok2')
+  expect(written).toContain('[REDACTED]')
+})

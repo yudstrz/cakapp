@@ -62,7 +62,10 @@ export function redactSecrets(input: string): string {
     .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[REDACTED]')
     .replace(/sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED]')
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+    .replace(/gsk_[A-Za-z0-9_-]{16,}/g, '[REDACTED]')
+    .replace(/postgres(?:ql)?:\/\/[^\s'"`<>]+/gi, 'postgresql://[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/([?#&](?:token|access_token|code|secret|api_key)=)[^&#\s"'`]+/gi, '$1[REDACTED]');
 
   for (const p of ['gemini', 'openai', 'anthropic'] as const) {
     const serverKey = getServerApiKey(p);

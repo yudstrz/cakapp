@@ -66,7 +66,7 @@ for h in "$APP" "$APP"/Contents/Resources/bin/*; do
   info=$(codesign -dv "$h" 2>&1)
   echo "$info" | grep -q "runtime" || { echo "$h has no hardened runtime" >&2; exit 1; }
 done
-codesign -d --entitlements - "$APP/Contents/Resources/bin/yogurt-audio" 2>/dev/null | grep -q device.audio-input || { echo "yogurt-audio can't use the microphone" >&2; exit 1; }
+codesign -d --entitlements - "$APP/Contents/Resources/bin/Cakapp-audio" 2>/dev/null | grep -q device.audio-input || { echo "Cakapp-audio can't use the microphone" >&2; exit 1; }
 if [ "${YOGURT_FUSES:-1}" != 0 ]; then
   pnpm exec electron-fuses read --app "$APP" | grep -q "RunAsNode is Disabled" || { echo "Electron's fuses aren't set" >&2; exit 1; }
 fi

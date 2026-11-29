@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '@/lib/neon';
 import { errorJsonResponse, getSecurityHeaders, requireAuth } from '@/lib/ai/auth';
 import { AiProxyError } from '@/lib/ai/providers';
-import { getMeetingAccess } from '@/lib/meetings';
+import { getMeetingAccess, runWithRls } from '@/lib/meetings';
 
 export const runtime = 'nodejs';
 
@@ -40,12 +40,14 @@ export async function POST(
       throw new AiProxyError('UNAUTHORIZED', 'Peran Viewer hanya dapat membaca notulen.', 403);
     }
 
-    await sql`
-      INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
-      VALUES (${id}, '', ${parsed.data.enhanced}, now())
-      ON CONFLICT (meeting_id)
-      DO UPDATE SET enhanced = EXCLUDED.enhanced, updated_at = now()
-    `;
+    await runWithRls(sql, { userId: authUser.userId, email: authUser.email }, () => [
+      sql`
+        INSERT INTO notes (meeting_id, mine, enhanced, updated_at)
+        VALUES (${id}, '', ${parsed.data.enhanced}, now())
+        ON CONFLICT (meeting_id)
+        DO UPDATE SET enhanced = EXCLUDED.enhanced, updated_at = now()
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
 
     return NextResponse.json({ ok: true }, { status: 200, headers: getSecurityHeaders(req) });
   } catch (err) {

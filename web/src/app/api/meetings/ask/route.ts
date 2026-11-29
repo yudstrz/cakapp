@@ -5,7 +5,7 @@ import { errorJsonResponse, getClientIp, getSecurityHeaders, requireAuth } from 
 import { AiProxyError, getProviderAdapter, getServerApiKey, type AiProviderId } from '@/lib/ai/providers';
 import { getDefaultSeedModel, getVerifiedModelsForProvider, pickDefaultVerifiedModel } from '@/lib/ai/models';
 import { createRedisCacheStore, enforceAiLimits, recordGlobalSpend } from '@/lib/ai/limits';
-import { ensurePortalSchema } from '@/lib/meetings';
+import { ensurePortalSchema, runWithRls } from '@/lib/meetings';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -44,19 +44,24 @@ export async function POST(req: NextRequest) {
       .filter((w) => w.length >= 3)
       .slice(0, 6);
 
+    const rlsCtx = { userId: authUser.userId, email: authUser.email };
     // Retrieve recent accessible meetings and score against query terms in SQL/JS (no extra vector DB).
-    const candidates = (await sql`
-      SELECT DISTINCT m.id, m.title, m.started_at, COALESCE(n.enhanced, n.mine, '') AS note_text
-      FROM meetings m
-      LEFT JOIN notes n ON n.meeting_id = m.id
-      LEFT JOIN workspace_members wm
-        ON wm.workspace_id = m.workspace_id
-       AND (wm.user_id = ${authUser.userId} OR (${email} <> '' AND lower(wm.email) = ${email}))
-      WHERE m.user_id = ${authUser.userId}
-         OR (COALESCE(m.share_mode, 'private') = 'workspace' AND wm.workspace_id IS NOT NULL)
-      ORDER BY m.started_at DESC
-      LIMIT 40
-    `) as Array<{ id: string; title: string; started_at: string | number; note_text: string }>;
+    const [candidates] = await runWithRls<
+      [Array<{ id: string; title: string; started_at: string | number; note_text: string }>]
+    >(sql, rlsCtx, () => [
+      sql`
+        SELECT DISTINCT m.id, m.title, m.started_at, COALESCE(n.enhanced, n.mine, '') AS note_text
+        FROM meetings m
+        LEFT JOIN notes n ON n.meeting_id = m.id
+        LEFT JOIN workspace_members wm
+          ON wm.workspace_id = m.workspace_id
+         AND (wm.user_id = ${authUser.userId} OR (${email} <> '' AND lower(wm.email) = ${email}))
+        WHERE m.user_id = ${authUser.userId}
+           OR (COALESCE(m.share_mode, 'private') = 'workspace' AND wm.workspace_id IS NOT NULL)
+        ORDER BY m.started_at DESC
+        LIMIT 40
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
 
     if (candidates.length === 0) {
       return NextResponse.json(
@@ -70,13 +75,17 @@ export async function POST(req: NextRequest) {
     }
 
     const candidateIds = candidates.map((c) => c.id);
-    const transcriptRows = (await sql`
-      SELECT meeting_id, speaker, text
-      FROM transcripts
-      WHERE meeting_id = ANY(${candidateIds})
-      ORDER BY start_ms ASC
-      LIMIT 600
-    `) as Array<{ meeting_id: string; speaker: string | null; text: string }>;
+    const [transcriptRows] = await runWithRls<
+      [Array<{ meeting_id: string; speaker: string | null; text: string }>]
+    >(sql, rlsCtx, () => [
+      sql`
+        SELECT meeting_id, speaker, text
+        FROM transcripts
+        WHERE meeting_id = ANY(${candidateIds})
+        ORDER BY start_ms ASC
+        LIMIT 600
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
 
     const transcriptsByMeeting = new Map<string, string[]>();
     for (const tr of transcriptRows) {

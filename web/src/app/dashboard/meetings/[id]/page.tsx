@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getDb } from '@/lib/neon';
 import { getCurrentUser } from '@/lib/auth';
 import { SHOWCASE_MEETING } from '@/lib/showcase';
-import { getMeetingAccess, type ShareMode, type WorkspaceRole } from '@/lib/meetings';
+import { getMeetingAccess, runWithRls, type ShareMode, type WorkspaceRole } from '@/lib/meetings';
 import AudioPlayer from '@/components/AudioPlayer';
 import CloudAiMeetingSection from '@/components/CloudAiMeetingSection';
 import ShareMeetingPanel from '@/components/ShareMeetingPanel';
@@ -91,27 +91,33 @@ export default async function MeetingDetailPage({
     meeting = access.meeting;
     userRole = access.role;
 
-    const noteRows = (await sql`
-      SELECT mine, enhanced, updated_at
-      FROM notes
-      WHERE meeting_id = ${id}
-      LIMIT 1
-    `) as Array<{ mine?: string; enhanced?: string; updated_at?: string | number | null }>;
+    const [noteRows, rawTranscripts] = await runWithRls<
+      [
+        Array<{ mine?: string; enhanced?: string; updated_at?: string | number | null }>,
+        Array<{
+          id: number;
+          track: string;
+          start_ms: number;
+          end_ms: number;
+          text: string;
+          speaker: string | null;
+        }>,
+      ]
+    >(sql, { userId: user.id, email: user.email }, () => [
+      sql`
+        SELECT mine, enhanced, updated_at
+        FROM notes
+        WHERE meeting_id = ${id}
+        LIMIT 1
+      ` as unknown as ReturnType<typeof sql>,
+      sql`
+        SELECT id, track, start_ms, end_ms, text, speaker
+        FROM transcripts
+        WHERE meeting_id = ${id}
+        ORDER BY start_ms ASC
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
     notes = noteRows[0] || null;
-
-    const rawTranscripts = (await sql`
-      SELECT id, track, start_ms, end_ms, text, speaker
-      FROM transcripts
-      WHERE meeting_id = ${id}
-      ORDER BY start_ms ASC
-    `) as Array<{
-      id: number;
-      track: string;
-      start_ms: number;
-      end_ms: number;
-      text: string;
-      speaker: string | null;
-    }>;
 
     transcriptRows = rawTranscripts.map((t) => ({
       id: Number(t.id),

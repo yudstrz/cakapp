@@ -335,7 +335,7 @@ it('destroys the native tray icon on will-quit so Windows does not leave zombie 
   vi.mocked(app.on).mockClear()
   createTray({ show: true, os: 'win32', ...actions() })
   expect(state.trays).toHaveLength(1)
-  const willQuit = vi.mocked(app.on).mock.calls.find(([event]) => event === 'will-quit')?.[1] as (() => void) | undefined
+  const willQuit = (vi.mocked(app.on).mock.calls as Array<[string, ...unknown[]]>).find(([event]) => event === 'will-quit')?.[1] as (() => void) | undefined
   expect(willQuit).toBeTypeOf('function')
   willQuit?.()
   expect(state.trays[0].destroy).toHaveBeenCalledTimes(1)

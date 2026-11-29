@@ -64,7 +64,8 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const returnToRecording = recording?.kind === 'recording' && route !== `/note/${recording.meetingId}`
   useEffect(() => {
     const ask = () => {
-      if (document.querySelector('[aria-modal="true"]:not([data-testid="chat-panel"]), [role="alertdialog"]')) return
+      if (document.querySelector('[aria-modal="true"]:not([data-testid="chat-panel"]):not([data-testid="shortcuts-dialog"]), [role="alertdialog"]')) return
+      ;(document.querySelector('[data-testid="shortcuts-dialog"] .shortcuts-close') as HTMLElement | null)?.click()
       const target = askDestination(route)
       if (target.kind === 'focus') document.getElementById('library-question')?.focus({ preventScroll: true })
       else if (target.kind === 'panel') document.getElementById('meeting-ask')?.click()

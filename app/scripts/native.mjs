@@ -25,9 +25,9 @@ const bin = join(app, 'resources', 'bin')
 const exe = (name) => (win ? `${name}.exe` : name)
 /** crate folder in native/, cargo binary name, and the output program name in resources/bin */
 const CRATES = [
-  [win ? 'yogurt-audio-win' : 'yogurt-audio-linux', 'yogurt-audio', 'Cakapp-audio'],
-  ['yogurt-system', 'yogurt-system', 'Cakapp-system'],
-  ['yogurt-mcp-relay', 'yogurt-mcp', 'Cakapp-mcp'],
+  [win ? 'cakapp-audio-win' : 'cakapp-audio-linux', 'cakapp-audio', 'Cakapp-audio'],
+  ['cakapp-system', 'cakapp-system', 'Cakapp-system'],
+  ['cakapp-mcp-relay', 'cakapp-mcp', 'Cakapp-mcp'],
 ]
 
 /** newest change to anything a crate builds from */

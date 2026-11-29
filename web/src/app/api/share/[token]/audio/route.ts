@@ -21,5 +21,5 @@ export async function GET(
     return new Response(null, { status: 404 });
   }
 
-  return serveStoredMeetingAudio(sql, meeting.id, req.headers.get('range'));
+  return serveStoredMeetingAudio(sql, meeting.id, req.headers.get('range'), { shareToken: token });
 }

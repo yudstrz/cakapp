@@ -1,10 +1,12 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { inspect } from 'node:util'
+import { sanitizeLog } from './byokKey'
 
-/** One line per message: time, level, then the message (errors with their stack). */
+/** One line per message: time, level, then the sanitized message (errors with their stack). */
 export function logLine(level: string, args: unknown[], at = new Date()): string {
-  return `${at.toISOString()} ${level} ${args.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.stack ?? String(a) : inspect(a, { depth: 3 }))).join(' ')}\n`
+  const body = args.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.stack ?? String(a) : inspect(a, { depth: 3 }))).join(' ')
+  return `${at.toISOString()} ${level} ${sanitizeLog(body)}\n`
 }
 
 /** Append, keeping the file under cap bytes: rotate previous log to *.old.log so earlier events stay readable. */

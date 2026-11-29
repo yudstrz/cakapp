@@ -87,6 +87,7 @@ import { createEmbedder } from './library/embedder'
 import { createIndexer } from './library/indexer'
 import { hookConversations } from './library/conversations'
 import { hookShare } from './share'
+import { createMarkdownFolderSync } from './backup'
 import { hookBackup } from './backupIpc'
 import { hookFolders } from './foldersIpc'
 import { hookMcp } from './mcp'
@@ -611,6 +612,7 @@ if (singleInstance) app.whenReady().then(() => {
       : sealed.startsWith('b:') ? Buffer.from(sealed.slice(2), 'base64').toString() : sealed.replace(/^p:/, '')),
   }) : null
   if (calendarLinks) setCalendarLinkSource(calendarLinks, { alongside: !caps.calendarLink })
+  let syncMarkdownAll: () => Promise<void> = async () => {}
   const preferences = hookPreferences({
     recordingPillChanged: on => recordingPillChanged(on),
     file: join(userDataDir(), 'settings.json'), permissions, kinds: supportedKinds(caps), os: platform,
@@ -640,6 +642,7 @@ if (singleInstance) app.whenReady().then(() => {
     },
     slowStartMs: isFake() ? Number(process.env.YOGURT_FAKE_BOOT_MS ?? 0) : 0,
     onSpoken: () => spokenChanged(),
+    onMarkdownBackup: () => { void syncMarkdownAll() },
   })
   // Music and Spotify pause while a meeting records, and play again after
   const media = createMedia({ helper: runHelper })
@@ -860,7 +863,14 @@ if (singleInstance) app.whenReady().then(() => {
     const mimeType = filePath.endsWith('.m4a') ? 'audio/mp4' : filePath.endsWith('.wav') ? 'audio/wav' : 'audio/ogg'
     return { filePath, mimeType }
   })
-  pushMeetingSafe = (id) => { void syncEngine.pushMeeting(id).catch(err => console.warn('[syncEngine] push meeting failed:', err)) }
+  const markdownBackup = createMarkdownFolderSync({
+    dir: () => loadSettings(settingsFile).markdownBackupDir,
+    store,
+    userId: getUserId,
+    includeCredit: () => includesRecordingCredit(loadSettings(settingsFile)),
+  })
+  syncMarkdownAll = markdownBackup.syncAll
+  pushMeetingSafe = (id) => { markdownBackup.schedule(id); void syncEngine.pushMeeting(id).catch(err => console.warn('[syncEngine] push meeting failed:', err)) }
   onAuthStateChanged = (nextUserId) => {
     if (nextUserId !== lastAuthUserId) {
       lastAuthUserId = nextUserId
@@ -870,6 +880,7 @@ if (singleInstance) app.whenReady().then(() => {
       win?.webContents.send('folders:changed')
     }
     if (nextUserId) void syncEngine.syncAll().catch(err => console.warn('[syncEngine] sync after auth failed:', err))
+    void markdownBackup.syncAll()
   }
   if (getUserId()) onAuthStateChanged(getUserId())
   onMeetingStopSaved((m) => {
@@ -1025,7 +1036,7 @@ if (singleInstance) app.whenReady().then(() => {
     beforeExport: () => { notes.retryDrafts(); return notes.pendingDraftId() }
   })
   // AI apps change things only through the functions behind the app's own buttons
-  const noteSaved = (id: string, r: ReturnType<typeof notes.replace>) => { if (r === 'saved') win?.webContents.send('meetings:changed'); return r }
+  const noteSaved = (id: string, r: ReturnType<typeof notes.replace>) => { if (r === 'saved') { win?.webContents.send('meetings:changed'); markdownBackup.schedule(id) } return r }
   let mcpQuitTimer: NodeJS.Timeout | undefined
   void hookMcp({
     store, profile: userDataDir(), me, version: app.getVersion(),
@@ -1079,7 +1090,7 @@ if (singleInstance) app.whenReady().then(() => {
   const saveEdit = (id: unknown, side: unknown, md: unknown, revision: unknown): NoteSaveResult => {
     if (!isId(id) || typeof md !== 'string' || !Number.isSafeInteger(revision) || Number(revision) < 1 || (side !== 'mine' && side !== 'enhanced')) return { revision: Number(revision) || 0, status: 'failed', retained: false }
     const res = side === 'mine' ? notes.setMine(id, md, Number(revision)) : notes.setEnhanced(id, md, Number(revision))
-    if (res.status === 'saved') syncEngine.schedulePushMeeting(id)
+    if (res.status === 'saved') { syncEngine.schedulePushMeeting(id); markdownBackup.schedule(id) }
     return res
   }
   ipcMain.handle('notes:set-mine', (_e, id: unknown, md: unknown, revision: unknown) => saveEdit(id, 'mine', md, revision))
@@ -1122,6 +1133,7 @@ if (singleInstance) app.whenReady().then(() => {
   app.on('will-quit', killAllWatches)
   app.on('will-quit', killAllHelpers)
   app.on('will-quit', () => syncEngine.destroy())
+  app.on('will-quit', () => markdownBackup.clearTimers())
   let flushToken = 0
   const flushRenderer = (): Promise<boolean> => {
     const window = win
@@ -1149,9 +1161,7 @@ if (singleInstance) app.whenReady().then(() => {
       else if (finishing || allowQuit) resumeEditing()
     })
   })
-  app.on('before-quit', (e) => {
-    if (allowQuit) return
-    e.preventDefault()
+  const proceedQuit = () => {
     if (finishing) return
     finishing = true
     savedTranscriptions.shutdown()
@@ -1177,6 +1187,7 @@ if (singleInstance) app.whenReady().then(() => {
       if (recording) stopMeeting(recording.id, 'quit')
       // Music, recorder files and transcription still receive the same bounded graceful shutdown.
       await Promise.all([media.resume(), settleRecording().then(() => settleTranscription())])
+      if (recording) await markdownBackup.syncOne(recording.id).catch(() => {})
       allowQuit = true
       if (!mcpAutoQuit && !relaunching) {
         try { rmSync(join(userDataDir(), LAUNCH_FILE), { force: true }) } catch { }
@@ -1186,13 +1197,37 @@ if (singleInstance) app.whenReady().then(() => {
     })().catch((err) => console.error('quit was cancelled because saving or shutdown failed', err)).finally(() => {
       if (!allowQuit) resumeEditing()
     })
+  }
+  app.on('before-quit', (e) => {
+    if (allowQuit) return
+    e.preventDefault()
+    if (finishing) return
+    const recording = activeMeeting()
+    if (recording && !isFake() && !BACKGROUND && !mcpAutoQuit && !relaunching) {
+      void (async () => {
+        const opts = {
+          type: 'warning' as const,
+          title: t('Recording in progress'),
+          message: t('A meeting is still recording'),
+          detail: t('Quitting now will stop and save the recording.'),
+          buttons: [t('Keep recording'), t('Stop and quit')],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        }
+        const answer = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+        if (answer.response === 1) proceedQuit()
+      })().catch((err) => console.error('quit confirmation failed', err))
+      return
+    }
+    proceedQuit()
   })
   app.on('will-quit', stopTranscriptionServer)
   const reminder = createRecordingReminder(() => recordingReminderOn(loadSettings(settingsFile)))
   onMeetingStart(reminder.started)
   onMeetingStop(reminder.stopped)
   ipcMain.handle('meetings:take-recording-reminder', () => reminder.take())
-  onMeetingChange(() => win?.webContents.send('meetings:changed'))
+  onMeetingChange((m) => { win?.webContents.send('meetings:changed'); markdownBackup.schedule(m.id) })
   ipcMain.handle('meetings:get', (_e, id: unknown) => {
     const m = isId(id) ? getMeeting(id) : undefined
     if (m) store.noteOpened(m.id)
@@ -1246,6 +1281,7 @@ if (singleInstance) app.whenReady().then(() => {
     settle: async (id) => { await Promise.all([recordingFinished(id), transcriptFinished(id)]) },
     removed: (id) => {
       notes.forgetDrafts(id)
+      markdownBackup.schedule(id)
       win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed')
       // the note on screen was this one: back home
       if (route === `/note/${id}`) { route = ''; win?.webContents.send('nav:go', route) }
@@ -1257,6 +1293,7 @@ if (singleInstance) app.whenReady().then(() => {
     store,
     moved: (id) => {
       indexer.forget(id)
+      markdownBackup.schedule(id)
       win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed')
       if (route === `/note/${id}`) { route = ''; win?.webContents.send('nav:go', route) }
     },
@@ -1265,6 +1302,7 @@ if (singleInstance) app.whenReady().then(() => {
   const restoreMeeting = (id: unknown): boolean => {
     if (!isId(id) || store.meeting(id)?.trashedAt == null) return false
     store.restoreMeeting(id); indexer.restored(id)
+    markdownBackup.schedule(id)
     win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed')
     return true
   }

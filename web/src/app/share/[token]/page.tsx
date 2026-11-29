@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDb } from '@/lib/neon';
-import { getPublicSharedMeeting } from '@/lib/meetings';
+import { getPublicSharedMeeting, runWithRls } from '@/lib/meetings';
 import AudioPlayer from '@/components/AudioPlayer';
 import MeetingNotesView from '@/components/MeetingNotesView';
 
@@ -36,27 +36,33 @@ export default async function PublicShareMeetingPage({
     notFound();
   }
 
-  const noteRows = (await sql`
-    SELECT mine, enhanced
-    FROM notes
-    WHERE meeting_id = ${meeting.id}
-    LIMIT 1
-  `) as Array<{ mine?: string; enhanced?: string }>;
+  const [noteRows, rawTranscripts] = await runWithRls<
+    [
+      Array<{ mine?: string; enhanced?: string }>,
+      Array<{
+        id: number;
+        track: string;
+        start_ms: number;
+        end_ms: number;
+        text: string;
+        speaker: string | null;
+      }>,
+    ]
+  >(sql, { shareToken: token }, () => [
+    sql`
+      SELECT mine, enhanced
+      FROM notes
+      WHERE meeting_id = ${meeting.id}
+      LIMIT 1
+    ` as unknown as ReturnType<typeof sql>,
+    sql`
+      SELECT id, track, start_ms, end_ms, text, speaker
+      FROM transcripts
+      WHERE meeting_id = ${meeting.id}
+      ORDER BY start_ms ASC
+    ` as unknown as ReturnType<typeof sql>,
+  ]);
   const notes = noteRows[0] || null;
-
-  const rawTranscripts = (await sql`
-    SELECT id, track, start_ms, end_ms, text, speaker
-    FROM transcripts
-    WHERE meeting_id = ${meeting.id}
-    ORDER BY start_ms ASC
-  `) as Array<{
-    id: number;
-    track: string;
-    start_ms: number;
-    end_ms: number;
-    text: string;
-    speaker: string | null;
-  }>;
 
   const transcripts = rawTranscripts.map((t) => ({
     id: Number(t.id),

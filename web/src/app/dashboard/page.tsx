@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { getDb } from '@/lib/neon';
 import { getCurrentUser } from '@/lib/auth';
-import { ensurePortalSchema } from '@/lib/meetings';
+import { ensurePortalSchema, runWithRls } from '@/lib/meetings';
 import WebAudioStudioCard from '@/components/WebAudioStudioCard';
 import DesktopAppBanner from '@/components/DesktopAppBanner';
 import DashboardSearchAsk from '@/components/DashboardSearchAsk';
@@ -36,22 +36,28 @@ export default async function DashboardPage() {
     try {
       await ensurePortalSchema(sql);
       const email = (user.email || '').trim().toLowerCase();
-      userMeetings = (await sql`
-        SELECT DISTINCT m.id, m.user_id, m.title, m.started_at, m.ended_at, m.language, m.app,
-          CASE WHEN m.user_id = ${user.id} THEN 'owner' ELSE COALESCE(wm.role, 'viewer') END AS role,
-          LEFT(COALESCE(n.enhanced, n.mine, ''), 220) AS excerpt
-        FROM meetings m
-        LEFT JOIN notes n ON n.meeting_id = m.id
-        LEFT JOIN workspace_members wm
-          ON wm.workspace_id = m.workspace_id
-         AND (wm.user_id = ${user.id} OR (${email} <> '' AND lower(wm.email) = ${email}))
-        WHERE m.user_id = ${user.id}
-           OR (COALESCE(m.share_mode, 'private') = 'workspace' AND wm.workspace_id IS NOT NULL)
-        ORDER BY m.started_at DESC
-        LIMIT 30
-      `) as DashboardMeetingRow[];
-    } catch (err: unknown) {
-      statusNotice = err instanceof Error ? err.message : 'Gagal memuat data dari database cloud.';
+      [userMeetings] = await runWithRls<[DashboardMeetingRow[]]>(
+        sql,
+        { userId: user.id, email: user.email },
+        () => [
+          sql`
+            SELECT DISTINCT m.id, m.user_id, m.title, m.started_at, m.ended_at, m.language, m.app,
+              CASE WHEN m.user_id = ${user.id} THEN 'owner' ELSE COALESCE(wm.role, 'viewer') END AS role,
+              LEFT(COALESCE(n.enhanced, n.mine, ''), 220) AS excerpt
+            FROM meetings m
+            LEFT JOIN notes n ON n.meeting_id = m.id
+            LEFT JOIN workspace_members wm
+              ON wm.workspace_id = m.workspace_id
+             AND (wm.user_id = ${user.id} OR (${email} <> '' AND lower(wm.email) = ${email}))
+            WHERE m.user_id = ${user.id}
+               OR (COALESCE(m.share_mode, 'private') = 'workspace' AND wm.workspace_id IS NOT NULL)
+            ORDER BY m.started_at DESC
+            LIMIT 30
+          ` as unknown as ReturnType<typeof sql>,
+        ],
+      );
+    } catch {
+      statusNotice = 'Gagal memuat data rapat dari database cloud.';
     }
   }
 

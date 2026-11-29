@@ -428,7 +428,7 @@ describe('Day 2 (Rabu) - Local Whisper Engine & Two-Way Sync Verification', () =
           state: 'done',
           userId: 'user-A',
         }, 'm-user-a')
-        store.setNotes(mA.id, 'Rahasia A', 'Ringkasan A')
+        store.setNotes(mA.id, { mine: 'Rahasia A', enhanced: 'Ringkasan A' })
         store.enqueueSync('meeting', mA.id, 'upsert')
 
         store.setScopeUserId(null)
@@ -474,7 +474,7 @@ describe('Day 2 (Rabu) - Local Whisper Engine & Two-Way Sync Verification', () =
         expect(store.meetingSyncStatus(mGuest.id)?.status).toBe('synced')
 
         const beforeEdit = store.meeting(mGuest.id)?.updatedAt ?? 0
-        store.setNotes(mGuest.id, 'Catatan diperbarui', 'Ringkasan baru')
+        store.setNotes(mGuest.id, { mine: 'Catatan diperbarui', enhanced: 'Ringkasan baru' })
         expect(store.meetingSyncStatus(mGuest.id)?.status).toBe('pending')
         store.updateMeeting(mGuest.id, { title: 'Guest Draft Renamed' })
         expect(store.meetingSyncStatus(mGuest.id)?.status).toBe('pending')

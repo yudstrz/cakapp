@@ -43,6 +43,7 @@ export class Watcher {
   private idleCall: { app: string; at: number } | null = null
   /** a recording was going at the last look */
   private wasRecording = false
+  private wasAutoStopped = false
   /**
    * The calls already offered, by app, with when the app last held the mic. Zoom lets go of the mic for a moment when a
    * headset changes or someone toggles mute, and the calendar event can end while the call goes on: none of that is a
@@ -85,11 +86,11 @@ export class Watcher {
 
   private idle(s: Signals, now: number, justStopped = false) {
     this.rec = null
-    // the recording just ended while its call app still holds the mic (Finish in Cakapp, then Zoom closes a few seconds
-    // later): that call is done, as if its card were closed. It is forgiven once the app lets go of the mic, as below.
-    // A recording ending closes its call: once the app lets go of the mic, the next call is new (back-to-back meetings)
+    const autoEnded = this.wasAutoStopped
+    this.wasAutoStopped = false
+    // Manual stop closes the call offer until mic release; auto-stop allows re-offering if the call continues.
     if (justStopped) this.calls.clear()
-    if (justStopped) for (let p = decide(s, now, this.dismissed); p; p = decide(s, now, this.dismissed)) this.dismissed.add(p.key)
+    if (justStopped && !autoEnded) for (let p = decide(s, now, this.dismissed); p; p = decide(s, now, this.dismissed)) this.dismissed.add(p.key)
     this.idleMic = new Set(s.micApps.flatMap((m) => callAppName(m.bundleId, s.runningApps) ?? []))
     const call = decide(s, now, new Set())
     this.idleCall = call?.app ? { app: call.app, at: now } : null
@@ -146,6 +147,7 @@ export class Watcher {
     if ((!r.byHand || autoApp) && this.d.autoStop && this.d.autoStopOn?.() && callGone({ app: m.app, seen: r.seen, micIdleMs: now - r.lastMic, silentMs, graceMs: this.d.graceMs })) {
       console.info(`CALL gone meeting=${m.id} app=${m.app} idle_ms=${now - r.lastMic} silent_ms=${silentMs} manual=${r.byHand}`)
       r.stopped = true
+      this.wasAutoStopped = true
       if (this.shown === 'stop') { this.shown = null; this.d.hide() }
       this.d.autoStop(m)
       return

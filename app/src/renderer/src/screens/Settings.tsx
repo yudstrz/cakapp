@@ -300,7 +300,11 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
             <Jargon />
           </div>
 
-          <Backup onImported={() => { void window.yogurt.settings.get().then(setPrefs) }} />
+          <Backup
+            markdownBackupDir={prefs?.markdownBackupDir}
+            onMarkdownBackupChange={(dir) => setPrefs((p) => (p ? { ...p, markdownBackupDir: dir } : p))}
+            onImported={() => { void window.yogurt.settings.get().then(setPrefs) }}
+          />
 
           <AiApps />
 
@@ -447,7 +451,7 @@ export function PermissionRow({ kind, status, onAsk }: { kind: PermissionKind; s
 type Said = { kind: 'exported'; count: number } | { kind: 'imported'; added: number; skipped: number } | { kind: 'error'; text: string; meetingId?: string }
 
 /** every meeting to one file, and back: for a new Mac or after reinstalling */
-function Backup({ onImported }: { onImported(): void }) {
+function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { markdownBackupDir?: string; onMarkdownBackupChange(dir?: string): void; onImported(): void }) {
   const [recording, setRecording] = useState(false)
   const [busy, setBusy] = useState<'export' | 'import' | null>(null)
   const [said, setSaid] = useState<Said | null>(null)
@@ -507,6 +511,26 @@ function Backup({ onImported }: { onImported(): void }) {
               {said.kind === 'error' && <>{said.text}{said.meetingId && <button data-testid="backup-open-note" className="ghost-btn" onClick={() => window.yogurt.nav.go(`/note/${said.meetingId}`)}>{t('Open note')}</button>}</>}
             </p>
           )}
+        </div>
+        <div className="settings-row mt-2 pt-2 border-t border-line">
+          <div className="settings-row-copy">
+            <label htmlFor="markdown-backup-pick" className="settings-label">{t('Auto-save Markdown folder')}</label>
+            <p id="markdown-backup-desc" className="settings-description break-all">
+              {markdownBackupDir || t('Save an updated Markdown copy of each meeting (Obsidian, Dropbox, Google Drive).')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {markdownBackupDir && (
+              <button type="button" data-testid="markdown-backup-clear" disabled={!!busy} className="workspace-button settings-action"
+                onClick={() => { void window.yogurt.settings.clearMarkdownBackupDir().then(() => onMarkdownBackupChange(undefined)) }}>
+                {t('Turn off')}
+              </button>
+            )}
+            <button id="markdown-backup-pick" type="button" data-testid="markdown-backup-pick" aria-describedby="markdown-backup-desc" disabled={!!busy} className="workspace-button settings-action"
+              onClick={() => { void window.yogurt.settings.pickMarkdownBackupDir().then((dir) => { if (dir) onMarkdownBackupChange(dir) }) }}>
+              {t('Choose folder')}
+            </button>
+          </div>
         </div>
       </div>
     </>

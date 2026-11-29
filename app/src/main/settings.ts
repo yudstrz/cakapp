@@ -64,6 +64,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   summaryLanguage?: string
   /** custom folder for downloaded speech, notes, and embedding models (#88); profile/models when left out */
   modelsDir?: string
+  /** continuous per-meeting Markdown export folder (Obsidian, Dropbox, Google Drive); off when omitted */
+  markdownBackupDir?: string
   /** new versions download by themselves; on unless turned off */
   autoUpdate?: boolean }
 

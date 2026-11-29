@@ -6,8 +6,8 @@ set -e
 [ "$(uname)" = "Darwin" ] || exit 0
 cd "$(dirname "$0")/.."
 mkdir -p resources/bin
-for srcName in yogurt-mac yogurt-audio yogurt-mcp; do
-  outName=$(echo "$srcName" | sed 's/^yogurt-/Cakapp-/')
+for srcName in cakapp-mac cakapp-audio cakapp-mcp; do
+  outName=$(echo "$srcName" | sed 's/^cakapp-/Cakapp-/')
   src=native/$srcName/main.swift
   plist=native/$srcName/Info.plist
   out=resources/bin/$outName

@@ -147,7 +147,7 @@ describe('models only for some computers', () => {
       ...models[0],
       id: 'huge-notes',
       name: 'Huge Notes 14B',
-      builds: [{ quant: 'Q4_K_M', sizeGB: 14.2, files: { model: { url: 'http://x', sha256: 'a', bytes: 1 } } }],
+      builds: [{ ...models[0].builds[0], quant: 'Q4_K_M', url: 'http://x', sha256: 'a', sizeGB: 14.2 }],
     }
     const r = pick({ ...machines.winLaptop8, totalRamGB: 32, freeDiskGB: 200 }, [largeCpuModel])
     expect(r.all.map(c => c.model.id)).not.toContain('huge-notes')

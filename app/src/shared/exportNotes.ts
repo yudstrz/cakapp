@@ -118,6 +118,18 @@ export const whoSaid = transcriptSpeaker
 const text = (s: string, bold = false): PMNode => (bold ? { type: 'text', text: s, marks: [{ type: 'bold' }] } : { type: 'text', text: s })
 const para = (...content: PMNode[]): PMNode => (content.length ? { type: 'paragraph', content } : { type: 'paragraph' })
 
+const CJK_EDGE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303F\uFF01-\uFF5E]/u
+
+function joinTurnLines(texts: string[]): string {
+  return texts.reduce((acc, part) => {
+    const next = part.trim()
+    if (!next) return acc
+    if (!acc) return next
+    // Avoid inserting ASCII spaces between adjacent Japanese/Chinese segments on export.
+    return CJK_EDGE.test(Array.from(acc).at(-1)!) && CJK_EDGE.test(Array.from(next)[0]!) ? `${acc}${next}` : `${acc} ${next}`
+  }, '')
+}
+
 /** A transcript as a document: a bold name and time, then what they said, a blank line between turns */
 export function transcriptDoc(lines: Segment[], o: { gap?: boolean } = {}): PMNode {
   const content: PMNode[] = []
@@ -126,7 +138,7 @@ export function transcriptDoc(lines: Segment[], o: { gap?: boolean } = {}): PMNo
     content.push(para(text(whoSaid(turn[0]), true), text(` (${clock(turn[0].startMs)})`)))
     // in the file a blank line keeps viewers from running the name into the words
     if (o.gap) content.push(para())
-    content.push(para(text(turn.map((l) => l.text.trim()).join(' '))))
+    content.push(para(text(joinTurnLines(turn.map((l) => l.text)))))
   }
   return { type: 'doc', content: content.length ? content : [para()] }
 }

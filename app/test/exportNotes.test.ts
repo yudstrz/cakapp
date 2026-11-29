@@ -123,4 +123,15 @@ describe('shareTarget: what is copied is what is shown', () => {
   it('keeps a previous Enhanced result as the copy/export target when its rewrite failed', () => {
     expect(shareTarget('enhanced', 'failed', true)).toEqual({ side: 'enhanced', writing: false, fellBack: false })
   })
+  it('joins Japanese and Chinese exported transcript lines without stray spaces', () => {
+    const cjkSegs: Segment[] = [
+      seg('them', 0, 'おはようございます。', 'Ken'),
+      seg('them', 2000, '今日の議題です。', 'Ken'),
+      seg('me', 5000, '请确认最终发布时间。'),
+      seg('me', 7000, '我们今天完成。'),
+    ]
+    const out = toPlainText(docToMd(transcriptDoc(cjkSegs)))
+    expect(out).toContain('おはようございます。今日の議題です。')
+    expect(out).toContain('请确认最终发布时间。我们今天完成。')
+  })
 })

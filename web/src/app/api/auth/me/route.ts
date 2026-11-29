@@ -10,7 +10,7 @@ export async function GET() {
       return NextResponse.json({ ok: false, user: null });
     }
     return NextResponse.json({ ok: true, user });
-  } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err.message, user: null }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Gagal memeriksa sesi pengguna.', user: null }, { status: 500 });
   }
 }

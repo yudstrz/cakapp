@@ -497,3 +497,13 @@ it('Close does not change automatic-stop rules when the setting is enabled later
   w.dismissStop(); auto = true; await w.tick()
   expect(log).toEqual(['stop', 'auto:m1'])
 })
+
+it('re-offers Take notes if auto-stop ended recording while the call continues', async () => {
+  active = meeting(); silent = 60_000; auto = true; w = autoWatcher()
+  reading = { micApps: [zoom], events: [] }; await w.tick()
+  reading = { micApps: [], events: [] }; clock += 5_000; await w.tick()
+  expect(log).toEqual(['auto:m1'])
+  active = null; w.cleared()
+  reading = { micApps: [zoom], events: [] }; await w.tick()
+  expect(log).toEqual(['auto:m1', 'offer:app:us.zoom.xos'])
+})

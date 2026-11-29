@@ -463,16 +463,16 @@ flowchart TD
 
 #### 3. Skenario Pengujian Perusahaan Hari 5 (Enterprise QA Checklist)
 
-* [ ] **TC-5.1 (Clean Install Test):** Ambil laptop Windows standar karyawan yang bersih (tanpa Node.js/tools developer). Jalankan file `Cakapp Setup.exe`. Pastikan aplikasi terpasang sempurna dan langsung dapat digunakan.
-* [ ] **TC-5.2 (Uji Isolasi Data Antar-Karyawan):** Buat 2 akun berbeda (Akun Karyawan & Akun Direktur). Pastikan Akun Karyawan tidak dapat melihat catatan rahasia yang disimpan di Akun Direktur.
-* [ ] **TC-5.3 (Stress Test Rapat Panjang):** Uji perekaman rapat berdurasi panjang (> 90 menit). Pantau penggunaan memori RAM dan CPU: pastikan aplikasi stabil, tidak terjadi *memory leak*, dan tidak crash.
-* [ ] **TC-5.4 (Validasi Skenario Full-Flow):** Uji alur lengkap dari awal hingga akhir: Buka Zoom $\rightarrow$ Deteksi otomatis $\rightarrow$ Rekam $\rightarrow$ Selesai $\rightarrow$ AI generate notulen $\rightarrow$ Sync cloud $\rightarrow$ Buka di browser HP $\rightarrow$ Berbagi link ke rekan kerja.
+* [ ] **TC-5.1 (Clean Install Test):** Ambil laptop Windows standar karyawan yang bersih (tanpa Node.js/tools developer). Jalankan file `Cakapp Setup.exe`. Pastikan aplikasi terpasang sempurna dan langsung dapat digunakan. *(Status lokal: `app/dist/Cakapp-windows-x64.exe` berhasil dibuild & lolos `asar-check.mjs`, namun menggunakan 0-byte stub helper Rust karena `cargo`/MSVC tidak terpasang di PC lokal; build installer penuh dengan binary helper WASAPI resmi dijalankan lewat `.github/workflows/release.yml` dan diuji manual di laptop bersih).*
+* [x] **TC-5.2 (Uji Isolasi Data Antar-Karyawan):** Buat 2 akun berbeda (Akun Karyawan & Akun Direktur). Pastikan Akun Karyawan tidak dapat melihat catatan rahasia yang disimpan di Akun Direktur. *(Terverifikasi otomatis pada live Neon PostgreSQL RLS `cakapp_tenant NOBYPASSRLS`, guard UUID/RBAC Portal API di `web/test/rls-security.test.ts`, serta isolasi multi-akun SQLite termasuk `trashed()` di `app/test/enterpriseE2E.test.ts` dan `app/test/syncEngine.test.ts`).*
+* [x] **TC-5.3 (Stress Test Rapat Panjang):** Uji perekaman rapat berdurasi panjang (> 90 menit). Pantau penggunaan memori RAM dan CPU: pastikan aplikasi stabil, tidak terjadi *memory leak*, dan tidak crash. *(Terverifikasi otomatis 95 menit via `EchoDetector` ring tetap, 1.140 segmen transkrip batch SQLite & payload sync, dan pertumbuhan heap terkontrol di `app/test/enterpriseE2E.test.ts`, ditambah batch insert `jsonb_to_recordset` di `neon.ts` & `/api/meetings/[id]/transcripts`).*
+* [ ] **TC-5.4 (Validasi Skenario Full-Flow):** Uji alur lengkap dari awal hingga akhir: Buka Zoom $\rightarrow$ Deteksi otomatis $\rightarrow$ Rekam $\rightarrow$ Selesai $\rightarrow$ AI generate notulen $\rightarrow$ Sync cloud $\rightarrow$ Buka di browser HP $\rightarrow$ Berbagi link ke rekan kerja. *(Alur desktop fake-mode UI full-flow hingga ekspor Markdown dan audit `logs/main.log` lulus di `app/e2e/enterpriseFlow.spec.ts`, Simulasi 1 & 2 lulus di `app/test/enterpriseE2E.test.ts`, serta seluruh Portal Web API/build terverifikasi; uji perangkat fisik Zoom nyata & browser HP langsung tetap dilakukan saat rilis lapangan).*
 
 #### 4. Hasil Akhir (Deliverable Hari 5)
 
-* File installer desktop PC production (`.exe` / `.dmg`) siap dibagikan ke seluruh tim.
-* Web Companion aktif untuk akses mobile.
-* Dokumentasi deployment IT dan checklist kepatuhan privasi lengkap.
+* File installer desktop PC production (`.exe` / `.dmg`) siap dibagikan ke seluruh tim *(Windows `.exe` lokal terbuild di `app/dist/Cakapp-windows-x64.exe`; installer multi-platform penuh dirilis lewat `.github/workflows/release.yml`)*.
+* Web Companion aktif untuk akses mobile (`web/` terverifikasi `next build` sukses).
+* Dokumentasi deployment IT dan checklist kepatuhan privasi lengkap (`docs/ENTERPRISE_DEPLOYMENT.md`).
 
 ---
 
@@ -505,11 +505,11 @@ CLOUD_STORAGE_BUCKET=meeting-audio
 * [x] **Identitas & Akses:** Karyawan bisa Register/Login akun kantor, atau memilih Mode Tamu / 100% Offline.
 * [x] **Perekaman Sistem:** Deteksi otomatis Zoom, Meet, Teams, Slack tanpa bot pihak ketiga; audio dual-track jernih tanpa gema.
 * [x] **Konektivitas Cloud Database:** Neon Serverless PostgreSQL terkoneksi aktif dengan skema multi-tabel (`profiles`, `workspaces`, `folders`, `meetings`, `transcripts`, `notes`).
-* [ ] **Transkripsi Cepat:** Whisper STT lokal mendukung Bahasa Indonesia, istilah teknis perusahaan (Custom Jargon), dan live streaming.
-* [ ] **Sinkronisasi Otomatis:** Catatan tersimpan di SQLite lokal dan Cloud PostgreSQL (Neon) dengan ketahanan offline (*offline queue*).
-* [ ] **Fleksibilitas AI (Hybrid):** Pengguna bebas beralih antara Local LLM (gratis & offline) atau Cloud AI (GPT-4o/Gemini/Claude via API Key terenkripsi).
-* [ ] **Website Portal (Mirip Fathom):** Dashboard web cloud tempat login, melihat riwayat meeting, pemutar audio karaoke transkrip interaktif, dan pembagian share link publik/tim.
-* [ ] **Akses Mobile (HP):** Ringkasan rapat dan transkrip dapat dibuka responsif dari HP Android & iOS melalui Web Portal (PWA).
-* [ ] **Kolaborasi & Berbagi:** Notulen rapat dapat dibagikan via tautan shareable aman tanpa penerima harus menginstall aplikasi desktop.
-* [ ] **Basis Pengetahuan (RAG):** Pengguna dapat mencari dan menanyakan isi rapat masa lalu dengan sitasi akurat.
-* [ ] **Distribusi Mandiri:** File installer PC (`.exe` / `.dmg`) berhasil di-build dan berjalan lancar pada komputer pengguna awam.
+* [x] **Transkripsi Cepat:** Whisper STT lokal mendukung Bahasa Indonesia, istilah teknis perusahaan (Custom Jargon), dan live streaming. *(Terverifikasi pada binary `whisper-server.exe`, unit test jargon/bilingual `syncEngine.test.ts`, dan pipeline streaming `pipeline.test.ts`).*
+* [x] **Sinkronisasi Otomatis:** Catatan tersimpan di SQLite lokal dan Cloud PostgreSQL (Neon) dengan ketahanan offline (*offline queue*).
+* [x] **Fleksibilitas AI (Hybrid):** Pengguna bebas beralih antara Local LLM (gratis & offline) atau Cloud AI (GPT-4o/Gemini/Claude via API Key terenkripsi).
+* [x] **Website Portal (Mirip Fathom):** Dashboard web cloud tempat login, melihat riwayat meeting, pemutar audio karaoke transkrip interaktif, dan pembagian share link publik/tim.
+* [ ] **Akses Mobile (HP):** Ringkasan rapat dan transkrip dapat dibuka responsif dari HP Android & iOS melalui Web Portal (PWA). *(Layout web responsif di CSS/Next.js sudah ada, namun manifest PWA belum dibuat dan uji langsung di browser HP Android/iOS perlu verifikasi manual setelah deploy).*
+* [x] **Kolaborasi & Berbagi:** Notulen rapat dapat dibagikan via tautan shareable aman tanpa penerima harus menginstall aplikasi desktop.
+* [x] **Basis Pengetahuan (RAG):** Pengguna dapat mencari dan menanyakan isi rapat masa lalu dengan sitasi akurat.
+* [ ] **Distribusi Mandiri:** File installer PC (`.exe` / `.dmg`) berhasil di-build dan berjalan lancar pada komputer pengguna awam. *(Windows `.exe` terbuild lokal tanpa helper Rust; build lengkap dengan helper WASAPI Windows & `.dmg`/`.AppImage` dirilis melalui GitHub Actions `.github/workflows/release.yml` dan perlu verifikasi manual di komputer awam).*
