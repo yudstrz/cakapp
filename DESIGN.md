@@ -11,6 +11,7 @@
 ## Color Tokens
 
 ### Light (Crisp Daylight Slate)
+
 - `--bg`: `#F6F8FB`
 - `--chrome`: `#EDF2F8`
 - `--card`: `#FFFFFF`
@@ -25,6 +26,7 @@
 - `--secondary`: `#047857` (`--secondary-solid`: `#10B981`, `--secondary-soft`: `#ECFDF5`)
 
 ### Dark (Deep Slate & Sapphire)
+
 - `--bg`: `#0B111A`
 - `--chrome`: `#111824`
 - `--card`: `#161F2E`
@@ -39,6 +41,7 @@
 - `--secondary`: `#34D399` (`--secondary-solid`: `#10B981`, `--secondary-soft`: `#064E3B`)
 
 ## Dials
+
 - **ENERGY 2 (Balanced):** Purposeful split hero with real product waveform/transcript preview; calm desktop cards with quick-action bar when meetings are few.
 - **RHYTHM 2 (Structured):** Distinct elevated surfaces + clear hierarchy; no crowded card mosaics.
 - **MOTION 1 (Crisp Transitions Only):** Instant state feedback without endless distracting animations.
