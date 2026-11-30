@@ -165,17 +165,18 @@ export default function HomePage() {
           audioUrl={SHOWCASE_MEETING.audioUrl || '/audio/showcase.wav'}
           transcripts={SHOWCASE_MEETING.transcripts}
           durationMs={SHOWCASE_MEETING.duration_ms}
+          notesContent={
+            <div className="rounded-2xl border border-line bg-card p-5 sm:p-7">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-line">
+                <h3 className="font-display text-base sm:text-lg font-semibold text-ink">
+                  Ringkasan & Tindak Lanjut Rapat
+                </h3>
+                <span className="text-xs text-muted">Contoh Notulen</span>
+              </div>
+              <MeetingNotesView content={SHOWCASE_MEETING.notes.enhanced} />
+            </div>
+          }
         />
-
-        <div className="rounded-2xl border border-line bg-float p-5 sm:p-7">
-          <div className="flex items-center justify-between mb-4 pb-3 border-b border-line">
-            <h3 className="font-display text-base sm:text-lg font-semibold text-ink">
-              Ringkasan & Tindak Lanjut Rapat
-            </h3>
-            <span className="text-xs text-muted">Contoh Notulen</span>
-          </div>
-          <MeetingNotesView content={SHOWCASE_MEETING.notes.enhanced} />
-        </div>
       </section>
 
       {/* Varied Editorial Breakdown (two asymmetric columns instead of 3 template cards) */}

@@ -123,35 +123,38 @@ export default async function PublicShareMeetingPage({
         audioUrl={publicAudioUrl}
         transcripts={transcripts}
         durationMs={durationMs}
-      />
+        notesContent={
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-line bg-card p-5 sm:p-7 space-y-4">
+              <div className="pb-3 border-b border-line flex items-center justify-between">
+                <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
+                  Ringkasan & Action Items
+                </h2>
+                <span className="text-xs text-muted">Tautan Publik</span>
+              </div>
+              {notes?.enhanced || notes?.mine ? (
+                <MeetingNotesView content={notes?.enhanced || notes?.mine || ''} />
+              ) : (
+                <p className="text-xs sm:text-sm text-muted">
+                  Belum ada ringkasan atau catatan untuk rapat ini.
+                </p>
+              )}
+            </div>
 
-      <div className="rounded-2xl border border-line bg-card p-5 sm:p-7 space-y-4">
-        <div className="pb-3 border-b border-line flex items-center justify-between">
-          <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
-            Ringkasan & Action Items
-          </h2>
-          <span className="text-xs text-muted">Tautan Publik</span>
-        </div>
-        {notes?.enhanced || notes?.mine ? (
-          <MeetingNotesView content={notes?.enhanced || notes?.mine || ''} />
-        ) : (
-          <p className="text-xs sm:text-sm text-muted">
-            Belum ada ringkasan atau catatan untuk rapat ini.
-          </p>
-        )}
-      </div>
-
-      {notes?.enhanced && notes?.mine && notes.mine.trim() && notes.mine.trim() !== notes.enhanced.trim() && (
-        <div className="rounded-2xl border border-line bg-card p-5 sm:p-7 space-y-4">
-          <div className="pb-3 border-b border-line flex items-center justify-between">
-            <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
-              Catatan Pribadi Perekam
-            </h2>
-            <span className="text-xs text-muted">Hanya Baca</span>
+            {notes?.enhanced && notes?.mine && notes.mine.trim() && notes.mine.trim() !== notes.enhanced.trim() && (
+              <div className="rounded-2xl border border-line bg-card p-5 sm:p-7 space-y-4">
+                <div className="pb-3 border-b border-line flex items-center justify-between">
+                  <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
+                    Catatan Pribadi Perekam
+                  </h2>
+                  <span className="text-xs text-muted">Hanya Baca</span>
+                </div>
+                <MeetingNotesView content={notes.mine} />
+              </div>
+            )}
           </div>
-          <MeetingNotesView content={notes.mine} />
-        </div>
-      )}
+        }
+      />
 
       <div className="text-center text-xs text-muted pt-2">
         Dibagikan melalui <Link href="/" className="font-semibold text-accent hover:underline">Cakapp</Link>.

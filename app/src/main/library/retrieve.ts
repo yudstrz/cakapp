@@ -22,9 +22,10 @@ const EACH = 50
 export type Item = { meetingId: string; title: string; startedAt: number; atMs: number | null; text: string; transcriptRange?: { startMs: number; endMs: number } }
 export type Retrieved = { kind: Kind; filters: Filters; items: Item[] }
 
-/** words that say nothing about what to find */
+/** words that say nothing about what to find (English and Indonesian) */
 const STOP = new Set(('what when where which while who whom whose why how did does doing done the and for about say said says tell told was were are is that this these those with from have has had having our ours my mine you your yours they them their there here been being will would could should can may might any all some also into just like then than out get got its his her hers she him one two from please give show list want need know meeting meetings call calls talk talked talking mention mentioned think thought anything something everything really very much many more most other others same such only own over under again further once ' +
-  'did not yes went going goes gone felt feel').split(' '))
+  'did not yes went going goes gone felt feel ' +
+  'apa apakah yang untuk buat dengan dan atau dari dalam pada ini itu saya aku kita kami mereka kamu anda dia nya rapat hari kemarin minggu pekan bulan tahun tadi baru sudah udah belum bisa dapat tolong coba jelaskan kasih tahu beri tentang mengenai soal bagaimana gimana kenapa mengapa siapa kapan mana dimana sebutkan daftar berikan ringkas rangkuman ringkasan notulen semua seluruh').split(' '))
 const wordsOf = (q: string) => [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))]
 
 type Deps = { store: Pick<Store, 'meeting' | 'notes'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'> }
@@ -96,12 +97,39 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
   }
   if (kind === 'find') {
     const items = ranked.slice(0, FIND_CHUNKS).map(chunkItem)
-    // A prepared note can have typed context before it has any transcript to index.
-    if (o.scope) for (const m of meetings) {
-      if (items.some(i => i.meetingId === m.id)) continue
-      const notes = d.store.notes(m.id)
-      const text = notes.enhanced?.trim() || notes.mine.trim()
-      if (text) items.push({ meetingId: m.id, title: m.title, startedAt: m.startedAt, atMs: null, text: spelled(m.id, text) })
+    // A prepared note or summary can match even when raw speech transcripts did not contain the exact words.
+    const queryWords = wordsOf(filters.rest)
+    const noteMatches = meetings
+      .filter((m) => !items.some((i) => i.meetingId === m.id))
+      .map((m) => {
+        const text = notesOf(m.id)
+        if (!text) return null
+        const hay = `${m.title} ${text}`.toLowerCase()
+        const score = queryWords.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0)
+        return { meeting: m, text, score }
+      })
+      .filter((x): x is { meeting: typeof meetings[number]; text: string; score: number } => x !== null && (x.score > 0 || items.length === 0))
+      .sort((a, b) => b.score - a.score)
+
+    if (items.length === 0) {
+      // When neither FTS nor vectors hit (e.g., typo, broad question, or no local embeddings), fall back to matching/recent notes & chunks instead of returning zero context.
+      for (const hit of noteMatches.slice(0, OVERVIEW_MEETINGS)) {
+        items.push({ meetingId: hit.meeting.id, title: hit.meeting.title, startedAt: hit.meeting.startedAt, atMs: null, text: spelled(hit.meeting.id, hit.text) })
+      }
+      if (items.length === 0) {
+        const fallbackChunks = ids.slice(0, OVERVIEW_MEETINGS).flatMap((id) => d.library.chunksOf(id).slice(0, 2))
+        items.push(...fallbackChunks.map(chunkItem))
+      }
+    } else if (o.scope) {
+      for (const m of meetings) {
+        if (items.some((i) => i.meetingId === m.id)) continue
+        const text = notesOf(m.id)
+        if (text) items.push({ meetingId: m.id, title: m.title, startedAt: m.startedAt, atMs: null, text: spelled(m.id, text) })
+      }
+    } else if (noteMatches.some((x) => x.score > 0)) {
+      for (const hit of noteMatches.filter((x) => x.score > 0).slice(0, 2)) {
+        items.push({ meetingId: hit.meeting.id, title: hit.meeting.title, startedAt: hit.meeting.startedAt, atMs: null, text: spelled(hit.meeting.id, hit.text) })
+      }
     }
     return { kind, filters, items: items.slice(0, FIND_CHUNKS) }
   }

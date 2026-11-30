@@ -49,5 +49,10 @@ describe('the prompt for chat across meetings', () => {
     expect(p).toContain('No meetings matched this question.')
     expect(p).toContain('<answered>\nTwenty dollars.\n</answered>')
   })
+  it('identifies the asking user name when provided so personal & team action items resolve accurately', () => {
+    const p = libraryPrompt({ items, question: 'What are my next steps?', history: [], now: at, spelling: '', ownerName: 'Wahyudi' })
+    expect(p.startsWith(libraryHead)).toBe(true)
+    expect(p).toContain('The person asking is Wahyudi')
+  })
 })
 

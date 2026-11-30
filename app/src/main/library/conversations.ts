@@ -38,6 +38,8 @@ type Deps = {
   waitsForModel: () => boolean
   /** reading a meeting in ahead of a question is fine now (no recording that needs the room) */
   warmAllowed?: () => boolean
+  /** display name of the signed-in / local owner so "my next steps" resolves personal & team items */
+  ownerName?: () => string
   now?: () => number
 }
 
@@ -85,7 +87,8 @@ export function hookConversations(p: Deps) {
   async function fit(llm: Awaited<ReturnType<NotesModel['llm']>>, items: Item[], question: string, history: History, spelling: string): Promise<{ items: Item[]; history: History }> {
     const total = llm.contextSize - ANSWER_TOKENS - MARGIN_TOKENS
     let recent = history.slice(-HISTORY_TURNS)
-    const size = async (its: Item[], h: History) => (await llm.count([libraryPrompt({ items: its, question, history: h, now: now(), spelling })]))[0]
+    const ownerName = p.ownerName?.()?.trim() || ''
+    const size = async (its: Item[], h: History) => (await llm.count([libraryPrompt({ items: its, question, history: h, now: now(), spelling, ownerName })]))[0]
     // earlier turns go oldest first until they take at most a quarter of the room
     while (recent.length && (await size([], recent)) - (await size([], [])) > total / 4) recent = recent.slice(1)
     const base = await size([], recent)
@@ -176,7 +179,7 @@ export function hookConversations(p: Deps) {
         // the sources go out at once, so citations become links as they are written
         if (!over) flush()
         if (signal.aborted) return
-        const answer = await llm.chat(libraryPrompt({ items, question, history: recent, now: now(), spelling }), (t) => {
+        const answer = await llm.chat(libraryPrompt({ items, question, history: recent, now: now(), spelling, ownerName: p.ownerName?.()?.trim() || '' }), (t) => {
           if (signal.aborted) return
           written += t; turn.answer = withoutPreamble(written, { streaming: true }); later()
         }, { maxTokens: ANSWER_TOKENS, task: 'tanya' })

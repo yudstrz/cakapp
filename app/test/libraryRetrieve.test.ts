@@ -148,6 +148,17 @@ describe('gathering across meetings', () => {
     const got = await t.r('what are my next steps?')
     expect(got.items.map((i) => i.title)).toEqual(['Pricing call', 'Hiring loop', 'Weekly sync'])
   })
+  it('handles Indonesian recap queries and falls back to notes when no local embeddings exist', async () => {
+    const t = await rig({ embeds: false })
+    t.add('Huddle Harian', now - 1800_000, ['Tarun Shah'], [[null, 'Pagi semua.'], ['Tarun Shah', 'Semua aman hari ini.']], '## Ringkasan\n- Semua progres sesuai target.')
+    await t.indexer.schedule()
+    const got = await t.r('apa rangkuamn untuk hair ini')
+    expect(got.kind).toBe('across')
+    expect(got.items.length).toBeGreaterThan(0)
+    // Broad find query without transcript hits still returns matching/recent meeting notes instead of empty context.
+    const broad = await t.r('berapa biaya langganan per kursi?')
+    expect(broad.items.length).toBeGreaterThan(0)
+  })
 })
 
 describe('speed', () => {

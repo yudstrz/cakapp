@@ -210,14 +210,15 @@ export default async function MeetingDetailPage({
         durationMs={durationMs}
         meetingId={isShowcase ? undefined : id}
         canUploadCloudAudio={canEdit}
-      />
-
-      <CloudAiMeetingSection
-        meetingId={id}
-        initialContent={notes?.enhanced || notes?.mine || ''}
-        initialUpdatedAt={notes?.updated_at != null ? String(notes.updated_at) : null}
-        transcripts={transcriptRows}
-        readOnly={isShowcase || !canEdit}
+        notesContent={
+          <CloudAiMeetingSection
+            meetingId={id}
+            initialContent={notes?.enhanced || notes?.mine || ''}
+            initialUpdatedAt={notes?.updated_at != null ? String(notes.updated_at) : null}
+            transcripts={transcriptRows}
+            readOnly={isShowcase || !canEdit}
+          />
+        }
       />
     </div>
   );

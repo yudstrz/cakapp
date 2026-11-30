@@ -79,4 +79,17 @@ describe('the kind of question', () => {
     // many meetings at once still gather their notes
     expect(k('how did my meetings go this week?')).toBe('across')
   })
+  it('supports Indonesian dates and recap/action-item queries including common typos', () => {
+    expect(f('apa rangkuamn untuk hair ini')).toMatchObject({ from: day(2026, 10, 4), to: day(2026, 10, 5) })
+    expect(f('rapat kemarin')).toMatchObject({ from: day(2026, 10, 3), to: day(2026, 10, 4) })
+    expect(f('tindak lanjut minggu ini')).toMatchObject({ from: day(2026, 10, 2), to: day(2026, 10, 9) })
+    expect(f('keputusan bulan lalu')).toMatchObject({ from: day(2026, 9, 1), to: day(2026, 10, 1) })
+    expect(f('catatan dari Oktober 12')).toMatchObject({ from: day(2026, 9, 12), to: day(2026, 9, 13) })
+    expect(f('rapat senin')).toMatchObject({ from: day(2026, 10, 2), to: day(2026, 10, 3) })
+    expect(k('apa rangkuamn untuk hair ini')).toBe('across')
+    expect(k('apa rangkuman rapat hari ini')).toBe('across')
+    expect(k('tugas saya minggu ini')).toBe('across')
+    expect(k('apa yang diputuskan minggu lalu?')).toBe('across')
+    expect(k('bagaimana jalannya rapat dengan Tarun?')).toBe('overview')
+  })
 })

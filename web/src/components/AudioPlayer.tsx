@@ -26,12 +26,16 @@ export default function AudioPlayer({
   durationMs,
   meetingId,
   canUploadCloudAudio = false,
+  notesContent,
+  defaultTab = 'notes',
 }: {
   audioUrl: string | null;
   transcripts: TranscriptItem[];
   durationMs?: number | null;
   meetingId?: string;
   canUploadCloudAudio?: boolean;
+  notesContent?: React.ReactNode;
+  defaultTab?: 'notes' | 'transcript';
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeRowRef = useRef<HTMLDivElement | null>(null);
@@ -46,6 +50,14 @@ export default function AudioPlayer({
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [audioMsg, setAudioMsg] = useState('');
   const [audioError, setAudioError] = useState('');
+
+  // UX Navigation & Filtering
+  const [activeTab, setActiveTab] = useState<'notes' | 'transcript'>(
+    notesContent ? defaultTab : 'transcript',
+  );
+  const [isSplit, setIsSplit] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [speakerFilter, setSpeakerFilter] = useState<'all' | 'me' | 'them'>('all');
 
   useEffect(() => {
     setEffectiveUrl(audioUrl);
@@ -70,6 +82,21 @@ export default function AudioPlayer({
     () => transcripts.find((t) => currentMs >= t.start_ms && currentMs <= t.end_ms) ?? null,
     [transcripts, currentMs],
   );
+
+  const filteredTranscripts = useMemo(() => {
+    return transcripts.filter((t) => {
+      if (speakerFilter !== 'all' && t.track !== speakerFilter) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const textMatch = t.text.toLowerCase().includes(q);
+        const speakerMatch = (t.speaker || '').toLowerCase().includes(q);
+        if (!textMatch && !speakerMatch) return false;
+      }
+      return true;
+    });
+  }, [transcripts, speakerFilter, searchQuery]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -203,6 +230,201 @@ export default function AudioPlayer({
     }
   }
 
+  const renderTranscriptPanel = () => (
+    <div className="rounded-2xl border border-line bg-float p-4 sm:p-6 space-y-4">
+      {/* Header with Title and Search/Controls */}
+      <div className="flex flex-col gap-3 pb-3 border-b border-line">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
+              Transkrip Percakapan
+            </h2>
+            <span className="rounded-full bg-card px-2.5 py-0.5 text-xs text-written border border-line font-medium">
+              {filteredTranscripts.length}{filteredTranscripts.length !== transcripts.length ? ` / ${transcripts.length}` : ''} baris
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={autoScroll}
+              onClick={() => setAutoScroll((v) => !v)}
+              className="min-h-[36px] sm:min-h-[32px] rounded-lg border border-control bg-paper px-3 py-1 text-xs font-medium text-ink hover:bg-chrome transition-colors"
+            >
+              {autoScroll ? 'Auto-gulir: Aktif' : 'Auto-gulir: Mati'}
+            </button>
+            <button
+              type="button"
+              disabled={transcripts.length === 0}
+              onClick={() => void copyTranscript()}
+              className="min-h-[36px] sm:min-h-[32px] rounded-lg border border-control bg-paper px-3 py-1 text-xs font-semibold text-ink hover:bg-chrome disabled:opacity-50 transition-colors"
+            >
+              {copiedTranscript ? 'Transkrip Tersalin' : 'Salin Transkrip'}
+            </button>
+          </div>
+        </div>
+
+        {/* Filter and Search Bar */}
+        <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center justify-between pt-1">
+          <div className="relative flex-1 max-w-sm">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari kata dalam percakapan..."
+              className="w-full rounded-lg border border-control bg-paper pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
+            />
+            <svg
+              className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted hover:text-ink"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 text-xs bg-paper/60 p-1 rounded-lg border border-line shrink-0">
+            <span className="text-[11px] text-muted px-2 font-medium">Pembicara:</span>
+            <button
+              type="button"
+              onClick={() => setSpeakerFilter('all')}
+              className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                speakerFilter === 'all'
+                  ? 'bg-primary text-primary-ink font-semibold'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              Semua
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpeakerFilter('me')}
+              className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                speakerFilter === 'me'
+                  ? 'bg-primary text-primary-ink font-semibold'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              Anda
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpeakerFilter('them')}
+              className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                speakerFilter === 'them'
+                  ? 'bg-primary text-primary-ink font-semibold'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              Peserta
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Transcript Scrollable Area */}
+      {transcripts.length === 0 ? (
+        <p className="py-8 text-center text-xs sm:text-sm text-muted">
+          Belum ada baris transkrip untuk rapat ini.
+        </p>
+      ) : filteredTranscripts.length === 0 ? (
+        <p className="py-8 text-center text-xs sm:text-sm text-muted">
+          Tidak ada percakapan yang cocok dengan penyaringan &quot;{searchQuery}&quot;.
+        </p>
+      ) : (
+        <div className="max-h-[600px] overflow-y-auto space-y-2.5 pr-1.5 focus:outline-none">
+          {filteredTranscripts.map((tr) => {
+            const isMe = tr.track === 'me';
+            const isActive = activeTranscript?.id === tr.id;
+            const words = tr.text.trim().split(/\s+/).filter(Boolean);
+            const segSpan = Math.max(1, tr.end_ms - tr.start_ms);
+            const progressRatio = isActive
+              ? Math.max(0, Math.min(1, (currentMs - tr.start_ms) / segSpan))
+              : 0;
+            const activeWordIdx = isActive && words.length > 0
+              ? Math.min(words.length - 1, Math.floor(progressRatio * words.length))
+              : -1;
+
+            return (
+              <div
+                key={tr.id}
+                ref={isActive ? activeRowRef : undefined}
+                className={`flex flex-col sm:flex-row gap-2 sm:gap-3 text-xs sm:text-sm p-3.5 rounded-xl border transition-colors ${
+                  isActive
+                    ? 'bg-card border-accent shadow-sm'
+                    : 'bg-paper/40 border-transparent hover:border-line hover:bg-card/60'
+                }`}
+              >
+                <div className="shrink-0">
+                  <button
+                    type="button"
+                    disabled={!effectiveUrl}
+                    onClick={() => seekTo(tr.start_ms)}
+                    title={effectiveUrl ? `Putar mulai ${formatTime(tr.start_ms / 1000)}` : undefined}
+                    className={`min-h-[36px] sm:min-h-[28px] rounded-md px-2 py-1 font-mono text-xs transition-colors ${
+                      isActive
+                        ? 'bg-primary text-primary-ink font-semibold'
+                        : 'border border-line bg-float text-written hover:bg-chrome disabled:cursor-default'
+                    }`}
+                  >
+                    {formatTime(tr.start_ms / 1000)}
+                  </button>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className="text-xs font-semibold text-ink">
+                      {tr.speaker || (isMe ? 'Anda' : 'Peserta')}
+                    </span>
+                    {tr.role && <span className="text-xs text-muted">{tr.role}</span>}
+                    <span className="text-[11px] text-muted">
+                      ({isMe ? 'Mikrofon' : 'Audio Rapat'})
+                    </span>
+                  </div>
+
+                  <p className="leading-relaxed text-written">
+                    {words.map((word, wIdx) => {
+                      const wordStartMs = tr.start_ms + Math.round((wIdx / Math.max(1, words.length)) * segSpan);
+                      const wordHighlighted = isActive && wIdx <= activeWordIdx;
+                      return (
+                        <React.Fragment key={wIdx}>
+                          {effectiveUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => seekTo(wordStartMs)}
+                              className={`inline text-left rounded px-0.5 transition-colors hover:text-ink ${
+                                wordHighlighted ? 'bg-accent/20 text-ink font-semibold' : ''
+                              }`}
+                            >
+                              {word}
+                            </button>
+                          ) : (
+                            <span>{word}</span>
+                          )}
+                          {wIdx < words.length - 1 ? ' ' : ''}
+                        </React.Fragment>
+                      );
+                    })}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       {effectiveUrl && <audio ref={audioRef} src={effectiveUrl} preload="metadata" />}
@@ -327,119 +549,111 @@ export default function AudioPlayer({
         {audioError && <p role="alert" className="text-xs text-accent font-medium">{audioError}</p>}
       </div>
 
-      {/* Interactive Transcript Dialogue with Word-Level Karaoke Highlight */}
-      <div className="rounded-2xl border border-line bg-float p-5 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-line">
-          <h2 className="font-display text-base sm:text-lg font-semibold text-ink">
-            Transkrip Percakapan ({transcripts.length} baris)
-          </h2>
+      {/* Content Navigation: Tabs / Split View if notesContent is provided */}
+      {notesContent ? (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-2">
+            <div className="flex items-center gap-1.5 p-1 bg-float rounded-xl border border-line">
+              <button
+                type="button"
+                onClick={() => setActiveTab('notes')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  activeTab === 'notes' && !isSplit
+                    ? 'bg-card text-ink shadow-sm border border-control'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <svg className="w-4 h-4 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <span>Ringkasan & Notulen</span>
+              </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={autoScroll}
-              onClick={() => setAutoScroll((v) => !v)}
-              className="min-h-[44px] sm:min-h-[34px] rounded-lg border border-control bg-paper px-3 py-1 text-xs font-medium text-ink hover:bg-chrome"
-            >
-              {autoScroll ? 'Auto-gulir: Aktif' : 'Auto-gulir: Mati'}
-            </button>
-            <button
-              type="button"
-              disabled={transcripts.length === 0}
-              onClick={() => void copyTranscript()}
-              className="min-h-[44px] sm:min-h-[34px] rounded-lg border border-control bg-paper px-3 py-1 text-xs font-semibold text-ink hover:bg-chrome disabled:opacity-50"
-            >
-              {copiedTranscript ? 'Transkrip Tersalin' : 'Salin Transkrip'}
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('transcript')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  activeTab === 'transcript' && !isSplit
+                    ? 'bg-card text-ink shadow-sm border border-control'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                <svg className="w-4 h-4 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                </svg>
+                <span>Transkrip Percakapan</span>
+                <span className="ml-0.5 rounded-full bg-paper px-2 py-0.5 text-[10px] text-written font-mono border border-line">
+                  {transcripts.length}
+                </span>
+              </button>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsSplit((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  isSplit
+                    ? 'bg-accent/10 border-accent text-accent font-semibold'
+                    : 'bg-float border-control text-ink hover:bg-chrome'
+                }`}
+                title="Tampilkan ringkasan dan transkrip berdampingan"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
+                </svg>
+                <span>{isSplit ? 'Mode Tab Tunggal' : 'Tampilan Berdampingan'}</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        {transcripts.length === 0 ? (
-          <p className="py-6 text-center text-xs sm:text-sm text-muted">
-            Belum ada baris transkrip untuk rapat ini.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {transcripts.map((tr) => {
-              const isMe = tr.track === 'me';
-              const isActive = activeTranscript?.id === tr.id;
-              const words = tr.text.trim().split(/\s+/).filter(Boolean);
-              const segSpan = Math.max(1, tr.end_ms - tr.start_ms);
-              const progressRatio = isActive
-                ? Math.max(0, Math.min(1, (currentMs - tr.start_ms) / segSpan))
-                : 0;
-              const activeWordIdx = isActive && words.length > 0
-                ? Math.min(words.length - 1, Math.floor(progressRatio * words.length))
-                : -1;
-
-              return (
-                <div
-                  key={tr.id}
-                  ref={isActive ? activeRowRef : undefined}
-                  className={`flex flex-col sm:flex-row gap-2 sm:gap-3 text-xs sm:text-sm p-3.5 rounded-xl border transition-colors ${
-                    isActive
-                      ? 'bg-card border-accent'
-                      : 'bg-paper/40 border-transparent hover:border-line hover:bg-card/60'
-                  }`}
-                >
-                  <div className="shrink-0">
+          {isSplit ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <div className="space-y-4 max-h-[calc(100vh-250px)] min-h-[480px] overflow-y-auto pr-1">
+                {notesContent}
+              </div>
+              <div className="space-y-4 max-h-[calc(100vh-250px)] min-h-[480px] overflow-y-auto pr-1">
+                {renderTranscriptPanel()}
+              </div>
+            </div>
+          ) : (
+            <div>
+              {activeTab === 'notes' ? (
+                <div className="space-y-4">
+                  {notesContent}
+                  {transcripts.length > 0 && (
+                    <div className="flex justify-end pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('transcript')}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
+                      >
+                        <span>Lihat Transkrip Percakapan ({transcripts.length} baris)</span>
+                        <span>→</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center pb-1">
                     <button
                       type="button"
-                      disabled={!effectiveUrl}
-                      onClick={() => seekTo(tr.start_ms)}
-                      title={effectiveUrl ? `Putar mulai ${formatTime(tr.start_ms / 1000)}` : undefined}
-                      className={`min-h-[36px] sm:min-h-[28px] rounded-md px-2 py-1 font-mono text-xs transition-colors ${
-                        isActive
-                          ? 'bg-primary text-primary-ink font-semibold'
-                          : 'border border-line bg-float text-written hover:bg-chrome disabled:cursor-default'
-                      }`}
+                      onClick={() => setActiveTab('notes')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
                     >
-                      {formatTime(tr.start_ms / 1000)}
+                      <span>← Kembali ke Ringkasan & Notulen</span>
                     </button>
                   </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="text-xs font-semibold text-ink">
-                        {tr.speaker || (isMe ? 'Anda' : 'Peserta')}
-                      </span>
-                      {tr.role && <span className="text-xs text-muted">{tr.role}</span>}
-                      <span className="text-[11px] text-muted">
-                        ({isMe ? 'Mikrofon' : 'Audio Rapat'})
-                      </span>
-                    </div>
-
-                    <p className="leading-relaxed text-written">
-                      {words.map((word, wIdx) => {
-                        const wordStartMs = tr.start_ms + Math.round((wIdx / Math.max(1, words.length)) * segSpan);
-                        const wordHighlighted = isActive && wIdx <= activeWordIdx;
-                        return (
-                          <React.Fragment key={wIdx}>
-                            {effectiveUrl ? (
-                              <button
-                                type="button"
-                                onClick={() => seekTo(wordStartMs)}
-                                className={`inline text-left rounded px-0.5 transition-colors hover:text-ink ${
-                                  wordHighlighted ? 'bg-accent/20 text-ink font-semibold' : ''
-                                }`}
-                              >
-                                {word}
-                              </button>
-                            ) : (
-                              <span>{word}</span>
-                            )}
-                            {wIdx < words.length - 1 ? ' ' : ''}
-                          </React.Fragment>
-                        );
-                      })}
-                    </p>
-                  </div>
+                  {renderTranscriptPanel()}
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        renderTranscriptPanel()
+      )}
     </div>
   );
 }
