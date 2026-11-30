@@ -678,7 +678,11 @@ if (singleInstance) app.whenReady().then(() => {
     rememberName: name => {
       if (!loadSettings(settingsFile).myName?.trim()) updateSettings(settingsFile, { myName: name })
     },
-    rememberProfile: accountProfile => updateSettings(settingsFile, { accountProfile: accountProfile ?? undefined }),
+    readProfile: () => loadSettings(settingsFile).accountProfile ?? null,
+    rememberProfile: accountProfile => {
+      updateSettings(settingsFile, { accountProfile: accountProfile ?? undefined })
+      onAuthStateChanged(accountProfile?.id ?? null)
+    },
     onChange: st => {
       win?.webContents.send('auth:changed', st)
       onAuthStateChanged(st.user?.id ?? null)
@@ -798,6 +802,7 @@ if (singleInstance) app.whenReady().then(() => {
   })
   // chat across meetings: every finished meeting chunked and embedded in the background, last in the queue
   const library = new Library(store.db)
+  library.setScopeUserId(lastAuthUserId)
   const indexer = createIndexer({ store, library, embedder, queue })
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
@@ -876,6 +881,7 @@ if (singleInstance) app.whenReady().then(() => {
       lastAuthUserId = nextUserId
       syncEngine.resetAccount()
       store.setScopeUserId(nextUserId)
+      library.setScopeUserId(nextUserId)
       win?.webContents.send('meetings:changed')
       win?.webContents.send('folders:changed')
     }

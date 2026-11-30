@@ -123,3 +123,18 @@ it('adds download-wait persistence to an existing database without reclassifying
   libraryTables(s.db)
   expect(lib.waitingTurns()).toEqual([{ conversationId: id, id: waiting, question: 'Waiting for the download' }])
 })
+
+it('scopes targets and finished meetings to the active account userId', () => {
+  const { s, lib } = fresh()
+  s.createMeeting({ title: 'Guest Note', startedAt: 1000, endedAt: 2000, eventId: null, app: null, attendees: [], state: 'done', userId: null })
+  s.createMeeting({ title: 'User A Note', startedAt: 2000, endedAt: 3000, eventId: null, app: null, attendees: [], state: 'done', userId: 'user-a' })
+  s.createMeeting({ title: 'User B Note', startedAt: 3000, endedAt: 4000, eventId: null, app: null, attendees: [], state: 'done', userId: 'user-b' })
+
+  lib.setScopeUserId(null)
+  expect(lib.targets().map((t) => t.title)).toEqual(['Guest Note'])
+  expect(lib.finished().map((m) => m.title)).toEqual(['Guest Note'])
+
+  lib.setScopeUserId('user-a')
+  expect(lib.targets().map((t) => t.title)).toEqual(['User A Note', 'Guest Note'])
+  expect(lib.finished().map((m) => m.title)).toEqual(['User A Note', 'Guest Note'])
+})

@@ -89,6 +89,7 @@ export function hookAuth(d: {
   openExternal(url: string): Promise<void>
   rememberName(name: string): void
   rememberProfile(user: AccountUser | null): void
+  readProfile?: () => AccountUser | null
   onChange?: (state: AuthState) => void
 }) {
   loadAppEnv()
@@ -147,12 +148,23 @@ export function hookAuth(d: {
     // 1. Check Better Auth session (handles both web browser deep-link login and email/password)
     if (hasBetterAuth()) {
       let timer: NodeJS.Timeout | undefined
+      let timedOut = false
+      let failedNetwork = false
+      let betterAuthCookie = ''
       try {
         const { getBetterAuthClient } = await loadBetterAuth()
+        const ba = getBetterAuthClient() as unknown as {
+          getSession: () => Promise<{ data?: { user?: Parameters<typeof accountUser>[0] } | null; error?: unknown } | null>
+          getCookie?: () => string
+        }
+        betterAuthCookie = ba.getCookie?.() ?? ''
         const res = await Promise.race([
-          getBetterAuthClient().getSession(),
+          ba.getSession(),
           new Promise<null>((resolve) => {
-            timer = setTimeout(() => resolve(null), 5000)
+            timer = setTimeout(() => {
+              timedOut = true
+              resolve(null)
+            }, 5000)
             timer.unref?.()
           }),
         ])
@@ -162,10 +174,20 @@ export function hookAuth(d: {
           if (user?.name) d.rememberName(user.name)
           return { configured: true, secureStorage: true, user, google: true, webPortalUrl }
         }
+        if (res && res.error) {
+          failedNetwork = true
+        }
       } catch {
-        // Fallback to cached session / Guest Mode if offline or server unreachable
+        failedNetwork = true
       } finally {
         if (timer) clearTimeout(timer)
+      }
+      // Keep the remembered desktop profile when offline or when getSession times out while cookies exist.
+      if ((timedOut || failedNetwork) && betterAuthCookie) {
+        const cached = d.readProfile?.() ?? null
+        if (cached) {
+          return { configured: true, secureStorage: true, user: cached, google: true, webPortalUrl }
+        }
       }
     }
 

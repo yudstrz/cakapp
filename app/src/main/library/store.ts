@@ -75,7 +75,18 @@ const asVector = (b: unknown) => { const u = b as Uint8Array; return new Float32
 
 /** Chunks, vectors and conversations over the Store's database (the tables come from libraryTables) */
 export class Library {
+  private scopeUserId: string | null | undefined = undefined
   constructor(private db: DatabaseSync) {}
+
+  setScopeUserId(userId: string | null | undefined): void {
+    this.scopeUserId = userId
+  }
+
+  private scopeSql(table: 'meetings' | 'folders', col = 'id'): { sql: string; args: string[] } {
+    if (this.scopeUserId === undefined) return { sql: '', args: [] }
+    if (this.scopeUserId === null) return { sql: ` AND ${col} IN (SELECT id FROM ${table} WHERE user_id IS NULL)`, args: [] }
+    return { sql: ` AND ${col} IN (SELECT id FROM ${table} WHERE user_id IS NULL OR user_id = ?)`, args: [this.scopeUserId] }
+  }
 
   /**
    * Finished meetings whose chunks are missing or were made from something else: their lines (shown ones), title or
@@ -156,23 +167,27 @@ export class Library {
 
   /** every finished meeting not in the Trash, newest first: what chat across meetings can search */
   finished(includeUnfinished = false): Array<{ id: string; title: string; startedAt: number; attendees: string[] }> {
-    return (this.db.prepare(`SELECT id, title, started_at, attendees FROM meetings WHERE ${includeUnfinished ? '1' : "state IN ('done', 'stopped')"} AND trashed_at IS NULL ORDER BY started_at DESC, rowid DESC`).all() as Row[])
+    const scope = this.scopeSql('meetings', 'id')
+    return (this.db.prepare(`SELECT id, title, started_at, attendees FROM meetings WHERE ${includeUnfinished ? '1' : "state IN ('done', 'stopped')"} AND trashed_at IS NULL${scope.sql} ORDER BY started_at DESC, rowid DESC`).all(...scope.args) as Row[])
       .map((r) => ({ id: String(r.id), title: String(r.title), startedAt: Number(r.started_at), attendees: resolvePeople(this.db, JSON.parse(String(r.attendees))).map((a) => a.name).filter(Boolean) }))
 
   }
 
   /** who was in each indexed meeting: the invited and everyone who spoke */
   people(): Array<{ meetingId: string; people: string[] }> {
-    return (this.db.prepare('SELECT meeting_id, people FROM library_sources').all() as Row[]).map((r) => ({ meetingId: String(r.meeting_id), people: JSON.parse(String(r.people)) }))
+    const scope = this.scopeSql('meetings', 'meeting_id')
+    return (this.db.prepare(`SELECT meeting_id, people FROM library_sources WHERE 1${scope.sql}`).all(...scope.args) as Row[]).map((r) => ({ meetingId: String(r.meeting_id), people: JSON.parse(String(r.people)) }))
   }
 
   /** The picker starts with a few of each kind and can reveal the remaining matches. */
   targets(query = ''): ContextTarget[] {
     const typed = query !== ''
-    const folders = this.db.prepare(`SELECT id,name FROM folders WHERE instr(lower(name),lower(?)) > 0
-      ORDER BY ${typed ? 'name' : '(SELECT MAX(added_at) FROM folder_meetings WHERE folder_id = folders.id) DESC, created_at DESC'} LIMIT 40`).all(query) as Row[]
-    const meetings = this.db.prepare("SELECT id,title,started_at FROM meetings WHERE trashed_at IS NULL AND instr(lower(title),lower(?)) > 0 ORDER BY started_at DESC LIMIT 40")
-      .all(query) as Row[]
+    const fScope = this.scopeSql('folders', 'id')
+    const mScope = this.scopeSql('meetings', 'id')
+    const folders = this.db.prepare(`SELECT id,name FROM folders WHERE instr(lower(name),lower(?)) > 0${fScope.sql}
+      ORDER BY ${typed ? 'name' : '(SELECT MAX(added_at) FROM folder_meetings WHERE folder_id = folders.id) DESC, created_at DESC'} LIMIT 40`).all(query, ...fScope.args) as Row[]
+    const meetings = this.db.prepare(`SELECT id,title,started_at FROM meetings WHERE trashed_at IS NULL AND instr(lower(title),lower(?)) > 0${mScope.sql} ORDER BY started_at DESC LIMIT 40`)
+      .all(query, ...mScope.args) as Row[]
     return [...meetings.map(r => ({ kind: 'meeting' as const, id: String(r.id), title: String(r.title), startedAt: Number(r.started_at) })),
       ...folders.map(r => ({ kind: 'folder' as const, id: String(r.id), title: String(r.name) }))]
   }
@@ -183,8 +198,10 @@ export class Library {
     })
   }
   scope(chips: ContextChip[]) {
-    return chipScope(chips, id => !!this.db.prepare('SELECT 1 FROM meetings WHERE id = ? AND trashed_at IS NULL').get(id),
-      id => (this.db.prepare('SELECT meeting_id FROM folder_meetings WHERE folder_id = ?').all(id) as Row[]).map(r => String(r.meeting_id)))
+    const mScope = this.scopeSql('meetings', 'id')
+    const hasMeeting = (id: string) => !!this.db.prepare(`SELECT 1 FROM meetings WHERE id = ? AND trashed_at IS NULL${mScope.sql}`).get(id, ...mScope.args)
+    return chipScope(chips, hasMeeting,
+      id => (this.db.prepare('SELECT meeting_id FROM folder_meetings WHERE folder_id = ?').all(id) as Row[]).map(r => String(r.meeting_id)).filter(hasMeeting))
   }
   current(chips: ContextChip[], fresh = false): string {
     const key = contextKey(chips)
