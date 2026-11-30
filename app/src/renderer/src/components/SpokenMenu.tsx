@@ -20,7 +20,7 @@ export function SpokenMenu() {
 
   useEffect(() => {
     // Settings can change it too: read again when the window comes back
-    const load = () => void window.yogurt.settings.get().then((p) => setSpoken(p.spoken)).catch(() => {})
+    const load = () => void window.cakapp.settings.get().then((p) => setSpoken(p.spoken)).catch(() => {})
     load()
     window.addEventListener('focus', load)
     return () => window.removeEventListener('focus', load)
@@ -41,7 +41,7 @@ export function SpokenMenu() {
   const choose = (v: Spoken) => {
     setOpen(false); button.current?.focus()
     setSpoken(v)
-    void window.yogurt.settings.setSpoken(v).catch(() => {})
+    void window.cakapp.settings.setSpoken(v).catch(() => {})
   }
   const onKey = (e: KeyboardEvent) => {
     const list = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])

@@ -52,8 +52,8 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
       setUpdate({ status: next, downloaded: waiting })
       if (next.state !== 'ready') setFailed(false)
     }
-    const off = window.yogurt.updates.onStatus(update)
-    void window.yogurt.updates.status().then(next => { if (!updated) update(next) }).catch(() => {})
+    const off = window.cakapp.updates.onStatus(update)
+    void window.cakapp.updates.status().then(next => { if (!updated) update(next) }).catch(() => {})
     const sync = (event: StorageEvent) => {
       if (event.key === seenKey || event.key === null) setSeen(readVersion(seenKey))
     }
@@ -64,7 +64,7 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
   const release = knownRelease(status)
   const unread = newerRelease(release, seen)
   const rememberRelease = async () => {
-    const opened = release ?? knownRelease(await window.yogurt.updates.status().catch(() => undefined))
+    const opened = release ?? knownRelease(await window.cakapp.updates.status().catch(() => undefined))
     if (!opened || !newerRelease(opened, seen) || !newerRelease(opened, readVersion(seenKey))) return
     setSeen(opened)
     saveVersion(seenKey, opened)
@@ -76,7 +76,7 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
     if (restart !== 'ready' || restarting.current) return
     restarting.current = true; setPending(true); setFailed(false)
     try {
-      if (await window.yogurt.updates.restart()) setOpen(false)
+      if (await window.cakapp.updates.restart()) setOpen(false)
       else setFailed(true)
     } catch { setFailed(true) }
     finally { restarting.current = false; setPending(false) }

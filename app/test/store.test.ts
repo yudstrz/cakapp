@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { openStore, type Store } from '../src/main/store'
+import { openStore, resolveDatabasePath, type Store } from '../src/main/store'
 
 const dirs: string[] = []
 const stores: Store[] = []
@@ -540,4 +540,22 @@ it('keeps where an imported meeting came from, and its id there, so it is brough
   expect(s.meeting(m.id)).toMatchObject({ source: 'import', sourceId: 'granola-123' })
   expect(s.meetingFromSource('import', 'granola-123')?.id).toBe(m.id)
   expect(s.meetingFromSource('import', 'other')).toBeUndefined()
+})
+
+it('migrates legacy yogurt.db to cakapp.db while preserving existing meetings', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cakapp-db-migrate-'))
+  dirs.push(dir)
+  const legacyPath = join(dir, 'yogurt.db')
+  const legacyStore = openStore(legacyPath)
+  const created = legacyStore.createMeeting({ ...base, title: 'Legacy Meeting', startedAt: 5000, state: 'done' })
+  legacyStore.close()
+
+  const resolved = resolveDatabasePath(dir)
+  expect(resolved).toBe(join(dir, 'cakapp.db'))
+  expect(existsSync(join(dir, 'cakapp.db'))).toBe(true)
+  expect(existsSync(legacyPath)).toBe(false)
+
+  const migrated = openStore(resolved)
+  stores.push(migrated)
+  expect(migrated.meeting(created.id)?.title).toBe('Legacy Meeting')
 })

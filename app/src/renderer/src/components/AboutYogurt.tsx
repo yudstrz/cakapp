@@ -35,7 +35,7 @@ export function AboutCakapp() {
   async function share(event: MouseEvent<HTMLButtonElement>) {
     const current = ++attempt.current
     const { left, bottom } = event.currentTarget.getBoundingClientRect()
-    const opened = await window.yogurt.share.appLink(left, bottom).catch(() => false)
+    const opened = await window.cakapp.share.appLink(left, bottom).catch(() => false)
     if (current === attempt.current) setError(opened ? null : 'share')
   }
 

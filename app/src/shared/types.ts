@@ -31,7 +31,7 @@ export type MeetingView = Meeting & { stopSavePending?: true; paused?: true; mic
 export type FolderMeetingChoice = Pick<Meeting, 'id' | 'title' | 'startedAt'> & { inFolder: boolean }
 export type MeetingCard = StoredMeetingCard & { paused?: true }
 
-/** What the window sees of the app: window.yogurt (the preload bridge, contextIsolation on) */
+/** What the window sees of the app: window.cakapp (the preload bridge, contextIsolation on) */
 export type OnlineShareMode = 'private' | 'workspace' | 'public'
 export type OnlineShareInvite = { email: string; role: 'viewer' | 'editor'; created_at?: string | null }
 export type OnlineShareWorkspace = { id: string; name: string }

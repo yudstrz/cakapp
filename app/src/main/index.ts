@@ -46,7 +46,7 @@ import { trayWindowEnd } from './trayMenu'
 import { SetupController } from './setup'
 import { fakeMeasure, measureSpeed, speedClipPath, speedStore } from './asr/speedCheck'
 import { vadModelPath, whisperServerPath } from './asr/server'
-import { openStore, type Store } from './store'
+import { openStore, resolveDatabasePath, type Store } from './store'
 import { calendars, eventIds, matchesEvent, setCalendarSelection, setCalendarOwnEmail, calendarStatus, createHelperRunner, helperPath, killAllHelpers, refreshCalendarStatus, requestCalendarAccess, runHelper, setCalendarLinkSource, systemCalendarStatus, setCalendarSupported, setHelper, upcoming, type CalEvent } from './calendar'
 import { createCalendarLinks } from './calendarLink'
 import { getCalendar } from './calendarLink/get'
@@ -659,7 +659,7 @@ if (singleInstance) app.whenReady().then(() => {
   ipcMain.handle('setup:download-notes', () => setup.downloadNotesModel())
   ipcMain.handle('setup:skip-upgrade', () => setup.skipUpgrade())
   ipcMain.handle('setup:download-upgrade', () => setup.downloadUpgrade())
-  const store = openStore(join(userDataDir(), 'yogurt.db'))
+  const store = openStore(resolveDatabasePath(userDataDir()))
   storeRef = store
   store.markInterrupted()
   initMeetings(store)

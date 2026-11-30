@@ -51,15 +51,15 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
   const filtered = !!parsed.date || selectedPeople.length > 0
   const [results, setResults] = useState<{ q: string; scopeId?: string; peopleKey: string; list: SearchResult[] }>()
   const [active, setActive] = useState<number | null>(null)
-  const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.yogurt.settings.get>>>()
+  const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.cakapp.settings.get>>>()
   const [error, setError] = useState(false)
   const [running, setRunning] = useState(false)
-  useEffect(() => { void window.yogurt.settings.get().then(setPrefs) }, [])
+  useEffect(() => { void window.cakapp.settings.get().then(setPrefs) }, [])
   useEffect(() => {
     let live = true
-    const load = () => void window.yogurt.search.people().then(p => { if (live) setPeople(p) }).catch(() => { if (live) setError(true) })
+    const load = () => void window.cakapp.search.people().then(p => { if (live) setPeople(p) }).catch(() => { if (live) setError(true) })
     load()
-    const off = window.yogurt.meetings.onChange(load)
+    const off = window.cakapp.meetings.onChange(load)
     return () => { live = false; off() }
   }, [])
   const [queryFailed, setQueryFailed] = useState(false)
@@ -80,7 +80,7 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
     const run = (request: number) => {
       // Enter or Retry can supersede this read before the debounce fires.
       if (request !== seq.current) return
-      void window.yogurt.search.query(q, scope?.id, selectedPeople).then(list => {
+      void window.cakapp.search.query(q, scope?.id, selectedPeople).then(list => {
         if (request !== seq.current) return
         setQueryFailed(false); setResults({ q, scopeId: scope?.id, peopleKey, list }); setActive(null)
       }, () => { if (request === seq.current) setQueryFailed(true) })
@@ -104,7 +104,7 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
   const items = results?.list ?? []
   const navigate = (route: string) => { onNavigate(route) }
   const settingsAction = async (run: () => Promise<void>) => { await run(); onSettingsChange() }
-  const dateCommand = window.yogurt.capabilities.calendar ? searchDateCommand(parsed.date, q) : undefined
+  const dateCommand = window.cakapp.capabilities.calendar ? searchDateCommand(parsed.date, q) : undefined
   const allCommands = [
     ...(dateCommand ? [{ ...dateCommand, Icon: CalendarDays, run: () => onNavigate('', dateCommand.at) }] : []),
     { id: 'meetings', label: t('Meetings'), group: t('Go to'), Icon: FileText, run: () => navigate(''), shortcut: keys('⌘1') },
@@ -114,12 +114,12 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
     { id: 'shortcuts', label: t('Keyboard shortcuts'), group: t('Go to'), Icon: Keyboard, run: onShortcuts, shortcut: keys('⌘/') },
     { id: 'sidebar', label: sidebarCollapsed ? t('Show Sidebar') : t('Hide Sidebar'), group: t('View'), Icon: PanelLeft, run: onToggleSidebar, shortcut: keys('⌃⌘S') },
     ...(folders ?? []).map((f) => ({ id: `folder-${f.id}`, label: f.name, group: t('Folders'), Icon: FolderIcon, folder: f, run: () => navigate(`/folder/${f.id}`) })),
-    { id: 'theme-light', synonyms: ['theme', 'appearance', 'mode', 'light'], label: t('Light theme'), group: t('Appearance'), Icon: Sun, run: () => settingsAction(() => window.yogurt.settings.setTheme('light')) },
-    { id: 'theme-dark', synonyms: ['theme', 'appearance', 'mode', 'dark'], label: t('Dark theme'), group: t('Appearance'), Icon: Moon, run: () => settingsAction(() => window.yogurt.settings.setTheme('dark')) },
-    { id: 'theme-system', synonyms: ['theme', 'appearance', 'mode', 'system'], label: osWords({ mac: t('Match my Mac'), windows: t('Match Windows'), linux: t('Match my system') }), group: t('Appearance'), Icon: Monitor, run: () => settingsAction(() => window.yogurt.settings.setTheme('system')) },
+    { id: 'theme-light', synonyms: ['theme', 'appearance', 'mode', 'light'], label: t('Light theme'), group: t('Appearance'), Icon: Sun, run: () => settingsAction(() => window.cakapp.settings.setTheme('light')) },
+    { id: 'theme-dark', synonyms: ['theme', 'appearance', 'mode', 'dark'], label: t('Dark theme'), group: t('Appearance'), Icon: Moon, run: () => settingsAction(() => window.cakapp.settings.setTheme('dark')) },
+    { id: 'theme-system', synonyms: ['theme', 'appearance', 'mode', 'system'], label: osWords({ mac: t('Match my Mac'), windows: t('Match Windows'), linux: t('Match my system') }), group: t('Appearance'), Icon: Monitor, run: () => settingsAction(() => window.cakapp.settings.setTheme('system')) },
     ...(prefs ? [
-      { id: 'login', label: prefs.openAtLogin ? t('Turn off open at login') : t('Open Cakapp at login'), group: t('Settings'), Icon: LogIn, run: () => settingsAction(() => window.yogurt.settings.setOpenAtLogin(!prefs.openAtLogin)) },
-      { id: 'auto-stop', label: prefs.stopWhenCallEnds ? t('Keep recording when the call ends') : t('Stop recording when the call ends'), group: t('Settings'), Icon: AudioLines, run: () => settingsAction(() => window.yogurt.settings.setStopWhenCallEnds(!prefs.stopWhenCallEnds)) },
+      { id: 'login', label: prefs.openAtLogin ? t('Turn off open at login') : t('Open Cakapp at login'), group: t('Settings'), Icon: LogIn, run: () => settingsAction(() => window.cakapp.settings.setOpenAtLogin(!prefs.openAtLogin)) },
+      { id: 'auto-stop', label: prefs.stopWhenCallEnds ? t('Keep recording when the call ends') : t('Stop recording when the call ends'), group: t('Settings'), Icon: AudioLines, run: () => settingsAction(() => window.cakapp.settings.setStopWhenCallEnds(!prefs.stopWhenCallEnds)) },
     ] : []),
   ].filter((c) => !c.id.startsWith('theme-') || !!prefs)
   const suggestions = matchSearchPeople(typed, people, chosenPeople, searchOptions).suggestions.slice(0, 5)
@@ -163,10 +163,10 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
     if (running || !query.trim()) return
     setRunning(true); setError(false)
     try {
-      const id = await window.yogurt.conversations.current(scope ? [{ kind: 'folder', id: scope.id }] : [], true)
-      const sent = await window.yogurt.conversations.ask(id, query)
+      const id = await window.cakapp.conversations.current(scope ? [{ kind: 'folder', id: scope.id }] : [], true)
+      const sent = await window.cakapp.conversations.ask(id, query)
       if (!sent) throw new Error('Question was not saved')
-      if (typeof sent !== 'string') await window.yogurt.conversations.draft(id, query)
+      if (typeof sent !== 'string') await window.cakapp.conversations.draft(id, query)
       onNavigate(`/chat/${typeof sent === 'string' ? sent : id}`); setOpen(false)
     } catch { setError(true); setRunning(false) }
   }
@@ -198,7 +198,7 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
       return
     }
     const mine = ++seq.current
-    void window.yogurt.search.query(q, scope?.id, selectedPeople).then((list) => {
+    void window.cakapp.search.query(q, scope?.id, selectedPeople).then((list) => {
       if (mine !== seq.current) return
       const next = searchPalette(allCommands, list, q, q, personQuery.suggestions, defaultSelection.current, filtered)
       const first = next.rows[next.active]

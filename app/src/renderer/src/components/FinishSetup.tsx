@@ -15,7 +15,7 @@ import { toasts } from './TrashToast'
  * Turn on. Put away, it stays away until something else goes missing. Rechecked whenever Cakapp comes forward.
  */
 /** the permissions this computer has (no calendar or names from calls on Windows and Linux) */
-const kinds = () => supportedKinds(window.yogurt.capabilities)
+const kinds = () => supportedKinds(window.cakapp.capabilities)
 
 export function FinishSetup() {
   const [open, setOpen] = useState(false)
@@ -30,8 +30,8 @@ export function FinishSetup() {
     if (hiding.current) return
     const revision = readRevision.current
     const read = panel.current?.open
-      ? window.yogurt.permissions.status().then(status => missing(status, kinds()))
-      : window.yogurt.onboarding.nudge()
+      ? window.cakapp.permissions.status().then(status => missing(status, kinds()))
+      : window.cakapp.onboarding.nudge()
     void read.then(next => {
       if (revision !== readRevision.current) return
       setItems(next)
@@ -49,7 +49,7 @@ export function FinishSetup() {
     hiding.current = true
     ++readRevision.current
     try {
-      await window.yogurt.onboarding.dismissNudge()
+      await window.cakapp.onboarding.dismissNudge()
       setOpen(false); setItems([])
       let restoring = false
       const id = toasts.add({ title: t('Setup checklist hidden'), timeout: 8000,
@@ -58,7 +58,7 @@ export function FinishSetup() {
           if (restoring) return
           restoring = true
           ++readRevision.current
-          try { await window.yogurt.onboarding.restoreNudge(); ++readRevision.current; reload(); toasts.close(id) }
+          try { await window.cakapp.onboarding.restoreNudge(); ++readRevision.current; reload(); toasts.close(id) }
           catch { toasts.update(id, { title: t("Cakapp couldn't make that change. Try again."), timeout: 0 }) }
           finally { restoring = false }
         } },
@@ -70,7 +70,7 @@ export function FinishSetup() {
     const show = () => {
       if (hiding.current) return
       const revision = readRevision.current
-      void window.yogurt.permissions.status().then((s) => {
+      void window.cakapp.permissions.status().then((s) => {
         if (revision === readRevision.current) { setItems(missing(s, kinds())); setOpen(true) }
       }, () => {})
     }

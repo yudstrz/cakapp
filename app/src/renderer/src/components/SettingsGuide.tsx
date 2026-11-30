@@ -27,7 +27,7 @@ export function SettingsGuide({ kind, onOpenAgain, canRelaunch, art = true }: { 
         <div className="ob-guide-help-content">
         {(kind === 'accessibility' || kind === 'systemAudio') && <p>{t('Not in the list? Click +, then choose Cakapp in Applications.')}</p>}
         {canRelaunch && <><p>{t('If you turned access on and this stays open, restart Cakapp.')}</p><button data-testid="settings-guide-relaunch" className="workspace-button no-drag" onClick={() => {
-          void window.yogurt.permissions.relaunch().then((ok) => setRelaunchFailed(!ok), () => setRelaunchFailed(true))
+          void window.cakapp.permissions.relaunch().then((ok) => setRelaunchFailed(!ok), () => setRelaunchFailed(true))
         }}><span>{t('Restart Cakapp')}</span></button></>}
       </div>
       </details>}

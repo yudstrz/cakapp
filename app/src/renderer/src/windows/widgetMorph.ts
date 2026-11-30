@@ -22,10 +22,10 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
   }
   useEffect(() => {
     let alive = true
-    const off = window.yogurt.widget.onLayout(setLayout)
-    void window.yogurt.widget.layout().then(v => { if (alive) setLayout(v) })
-    const offPointer = window.yogurt.widget.onPointer(p => { pointer.current = p; wake.current() })
-    const offReset = window.yogurt.widget.onReset(() => {
+    const off = window.cakapp.widget.onLayout(setLayout)
+    void window.cakapp.widget.layout().then(v => { if (alive) setLayout(v) })
+    const offPointer = window.cakapp.widget.onPointer(p => { pointer.current = p; wake.current() })
+    const offReset = window.cakapp.widget.onReset(() => {
       intent.open = false; intent.over = false; intent.pressed = false; intent.due = null
       resumeAt.current = null; setOpen(false); morph.current(true); wake.current()
     })
@@ -77,7 +77,7 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
   useLayoutEffect(() => {
     if (intent.pressed) return
     const timer = card.current?.querySelector<HTMLElement>('[data-testid="widget-time"]')
-    if (timer) window.yogurt.widget.size(83 + timer.getBoundingClientRect().width, 42)
+    if (timer) window.cakapp.widget.size(83 + timer.getBoundingClientRect().width, 42)
   }, [time, open, layout?.pill.width])
   useEffect(() => {
     let frame = 0, lastPoint = { x: -1, y: -1 }, lastSurface = ''
@@ -94,7 +94,7 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
         if (next !== null) { setOpen(next); morph.current(); resumeAt.current = null }
         else if (!intent.pressed && resumeAt.current !== null && now >= resumeAt.current) { resumeAt.current = null; morph.current() }
         const key = JSON.stringify(surface)
-        if (key !== lastSurface) { lastSurface = key; window.yogurt.widget.surface(surface) }
+        if (key !== lastSurface) { lastSurface = key; window.cakapp.widget.surface(surface) }
       }
       // Keep running only while a hover deadline is pending or the shape is moving.
       if (intent.due || resumeAt.current !== null || animations.current.some(a => a.playState === 'running')) frame = requestAnimationFrame(tick)
@@ -114,17 +114,17 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
       const el = card.current
       if (!el || el.style.visibility !== 'visible') return
       const r = el.getBoundingClientRect()
-      window.yogurt.widget.surface({ x: r.x, y: r.y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderRadius) })
+      window.cakapp.widget.surface({ x: r.x, y: r.y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderRadius) })
     },
-    press: () => { freeze(); intent.press(); resumeAt.current = null; window.yogurt.widget.pressed(true); wake.current() },
+    press: () => { freeze(); intent.press(); resumeAt.current = null; window.cakapp.widget.pressed(true); wake.current() },
     release: (dragged: boolean) => {
       if (!intent.pressed) return
       intent.release(performance.now(), dragged)
       resumeAt.current = performance.now() + (dragged ? 650 : 0)
       wake.current()
-      window.yogurt.widget.pressed(false)
+      window.cakapp.widget.pressed(false)
       const timer = card.current?.querySelector<HTMLElement>('[data-testid="widget-time"]')
-      if (timer) window.yogurt.widget.size(83 + timer.getBoundingClientRect().width, 42)
+      if (timer) window.cakapp.widget.size(83 + timer.getBoundingClientRect().width, 42)
     },
   }
 }

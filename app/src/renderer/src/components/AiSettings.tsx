@@ -52,7 +52,7 @@ export function AiSettings() {
     setLoadingCloud(true)
     setCloudNote('')
     try {
-      const modelsRes = await window.yogurt.ai.getModels({ force, provider })
+      const modelsRes = await window.cakapp.ai.getModels({ force, provider })
 
       if (modelsRes.config) {
         setConfig(modelsRes.config as AiConfigState)
@@ -71,7 +71,7 @@ export function AiSettings() {
 
   useEffect(() => {
     let active = true
-    void window.yogurt.ai.getConfig().then((cfg) => {
+    void window.cakapp.ai.getConfig().then((cfg) => {
       if (!active) return
       setConfig(cfg)
       if (cfg.mode === 'cloud' || cfg.sttMode === 'cloud') {
@@ -79,8 +79,8 @@ export function AiSettings() {
       }
     }).catch(() => {})
 
-    const offAuth = window.yogurt.auth.onChanged(() => {
-      void window.yogurt.ai.getConfig().then((cfg) => {
+    const offAuth = window.cakapp.auth.onChanged(() => {
+      void window.cakapp.ai.getConfig().then((cfg) => {
         if (!active) return
         setConfig(cfg)
         if (cfg.mode === 'cloud' || cfg.sttMode === 'cloud') {
@@ -100,7 +100,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.setConfig({ mode: newMode })) as AiConfigState
+      const updated = (await window.cakapp.ai.setConfig({ mode: newMode })) as AiConfigState
       setConfig(updated)
       setMessage(newMode === 'local' ? 'Mode AI Lokal (Offline) aktif.' : 'Mode Cloud AI aktif.')
       if (newMode === 'cloud') {
@@ -119,7 +119,7 @@ export function AiSettings() {
     setError('')
     setByokInput('')
     try {
-      const updated = (await window.yogurt.ai.setConfig({ activeProvider: provider })) as AiConfigState
+      const updated = (await window.cakapp.ai.setConfig({ activeProvider: provider })) as AiConfigState
       setConfig(updated)
       await loadCloudData(false, provider)
     } catch {
@@ -134,7 +134,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.setConfig({ sttMode })) as AiConfigState
+      const updated = (await window.cakapp.ai.setConfig({ sttMode })) as AiConfigState
       setConfig(updated)
       setMessage(
         sttMode === 'local'
@@ -156,7 +156,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.setConfig({ sttProvider })) as AiConfigState
+      const updated = (await window.cakapp.ai.setConfig({ sttProvider })) as AiConfigState
       setConfig(updated)
       setMessage(`Provider transkripsi suara disetel ke ${sttProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}.`)
     } catch {
@@ -171,7 +171,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.setConfig({
+      const updated = (await window.cakapp.ai.setConfig({
         activeProvider: config.activeProvider,
         model,
       })) as AiConfigState
@@ -187,7 +187,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const res = await window.yogurt.ai.testConnection(config.activeProvider)
+      const res = await window.cakapp.ai.testConnection(config.activeProvider)
       if (res.ok) {
         setMessage(res.message || 'Koneksi ke layanan Cloud AI siap digunakan.')
       } else {
@@ -206,7 +206,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.setByokKey(config.activeProvider, byokInput.trim())) as AiConfigState
+      const updated = (await window.cakapp.ai.setByokKey(config.activeProvider, byokInput.trim())) as AiConfigState
       setConfig(updated)
       setByokInput('')
       setMessage(`Kunci pribadi ${PROVIDER_NAMES[config.activeProvider]} diaktifkan untuk sesi ini.`)
@@ -224,7 +224,7 @@ export function AiSettings() {
     setMessage('')
     setError('')
     try {
-      const updated = (await window.yogurt.ai.clearByokKey(config.activeProvider)) as AiConfigState
+      const updated = (await window.cakapp.ai.clearByokKey(config.activeProvider)) as AiConfigState
       setConfig(updated)
       setMessage(`Kembali memakai kunci bersama server untuk ${PROVIDER_NAMES[config.activeProvider]}.`)
       await loadCloudData(true, config.activeProvider)
@@ -299,7 +299,7 @@ export function AiSettings() {
                 type="button"
                 className="workspace-button"
                 disabled={busy}
-                onClick={() => void window.yogurt.setup.downloadNotesModel()}
+                onClick={() => void window.cakapp.setup.downloadNotesModel()}
               >
                 Unduh / Lanjutkan Model Offline
               </button>
@@ -538,7 +538,7 @@ export function AiSettings() {
                 setCheckingHw(true)
                 setMessage('')
                 setError('')
-                void window.yogurt.ai.checkHardware()
+                void window.cakapp.ai.checkHardware()
                   .then((rep) => setHwReport(rep))
                   .catch(() => setError('Gagal memeriksa spesifikasi hardware perangkat.'))
                   .finally(() => setCheckingHw(false))
@@ -614,7 +614,7 @@ export function AiSettings() {
                     setBusy(true)
                     setMessage('')
                     setError('')
-                    void window.yogurt.ai.setConfig({
+                    void window.cakapp.ai.setConfig({
                       mode: hwReport.recommendation.suggestedAiMode,
                       sttMode: hwReport.recommendation.suggestedSttMode,
                     })

@@ -34,7 +34,7 @@ function useDragOrClick(onClick: () => void, hover: ReturnType<typeof useWidgetM
   const s = useRef<WidgetPress | null>(null)
   const cancel = () => {
     if (!s.current) return
-    window.yogurt.widget.endDrag()
+    window.cakapp.widget.endDrag()
     hover.release(s.current.moved)
     s.current = null
   }
@@ -42,7 +42,7 @@ function useDragOrClick(onClick: () => void, hover: ReturnType<typeof useWidgetM
     const release = () => hover.release(false)
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', release)
-    return () => { window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); window.yogurt.widget.endDrag(); window.yogurt.widget.pressed(false) }
+    return () => { window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); window.cakapp.widget.endDrag(); window.cakapp.widget.pressed(false) }
   }, [])
   return {
     onPointerDown: (e: React.PointerEvent) => {
@@ -60,7 +60,7 @@ function useDragOrClick(onClick: () => void, hover: ReturnType<typeof useWidgetM
       hover.pointer(e.clientX, e.clientY)
       if (!d || e.pointerId !== d.pointerId) return
       const delta = widgetDragDelta(d, e.screenX, e.screenY)
-      if (delta) window.yogurt.widget.drag(delta.dx, delta.dy)
+      if (delta) window.cakapp.widget.drag(delta.dx, delta.dy)
     },
     onPointerUp: (e: React.PointerEvent) => {
       const d = s.current
@@ -84,8 +84,8 @@ function useWidgetView() {
   const [view, setView] = useState<WidgetView | null>(null)
   useEffect(() => {
     document.documentElement.classList.add('widget')
-    void window.yogurt.widget.state().then(setView)
-    return window.yogurt.widget.onState(setView)
+    void window.cakapp.widget.state().then(setView)
+    return window.cakapp.widget.onState(setView)
   }, [])
   return view
 }
@@ -100,7 +100,7 @@ function Recording({ view }: { view: WidgetView }) {
   const time = useElapsed(view)
   const card = useRef<HTMLDivElement>(null)
   const hover = useWidgetMorph(card, !!view.note, time)
-  const press = useDragOrClick(() => window.yogurt.widget.open(), hover)
+  const press = useDragOrClick(() => window.cakapp.widget.open(), hover)
   return <RecordingPill ref={card} time={time} warning={!!view.note} data-testid="widget" data-kind="recording" data-open={hover.open} role="group" tabIndex={0}
     className="widget-morph" {...press}
     onMouseMove={e => hover.pointer(e.clientX, e.clientY)}
@@ -127,7 +127,7 @@ function Preview({ view, open }: { view: WidgetView; open: boolean }) {
   useEffect(() => {
     let alive = true
     // A hover shows recent context, read as a tail; the full transcript stays in the meeting.
-    const refresh = () => { void window.yogurt.transcript.get(view.meetingId, { hidden: true, last: RECENT_LINES }).then((recent) => {
+    const refresh = () => { void window.cakapp.transcript.get(view.meetingId, { hidden: true, last: RECENT_LINES }).then((recent) => {
       if (!alive) return
       setLines(current => {
         const merged = new Map(current.map(s => [`${s.track}:${s.startMs}`, s]))
@@ -136,7 +136,7 @@ function Preview({ view, open }: { view: WidgetView; open: boolean }) {
       })
       setLoaded(true); setFailed(false)
     }, () => { if (alive) { setLoaded(true); setFailed(true) } }) }
-    const offSegment = window.yogurt.transcript.onSegment((s) => {
+    const offSegment = window.cakapp.transcript.onSegment((s) => {
       if (s.meetingId !== view.meetingId) return
       setLines(current => recentOnly([...current.filter(l => l.track !== s.track || l.startMs !== s.startMs), s].filter(l => !l.hidden).sort((a, b) => a.startMs - b.startMs)))
       setParts(current => {
@@ -148,11 +148,11 @@ function Preview({ view, open }: { view: WidgetView; open: boolean }) {
         return next
       })
     })
-    const offPartial = window.yogurt.transcript.onPartial(p => {
+    const offPartial = window.cakapp.transcript.onPartial(p => {
       if (p.meetingId !== view.meetingId) return
       setParts(current => { const next = { ...current }; if (p.text) next[p.track] = p; else delete next[p.track]; return next })
     })
-    const offNames = window.yogurt.transcript.onSpeakers(id => { if (id === view.meetingId) refresh() })
+    const offNames = window.cakapp.transcript.onSpeakers(id => { if (id === view.meetingId) refresh() })
     refresh()
     return () => { alive = false; offSegment(); offPartial(); offNames() }
   }, [view.meetingId])
@@ -194,7 +194,7 @@ function Preview({ view, open }: { view: WidgetView; open: boolean }) {
   return <div data-testid="widget-preview" className="widget-preview" role="region" aria-label={t('Live transcript')} inert={!open} aria-hidden={!open}>
     {note && <div className="widget-preview-warning" role="status">
       <p data-testid="widget-note" data-tone={note.tone}>{note.text}</p>
-      {permission && <button className="workspace-button widget-settings" onClick={() => { void window.yogurt.permissions.open(permission) }}>{t('Open Settings')}</button>}
+      {permission && <button className="workspace-button widget-settings" onClick={() => { void window.cakapp.permissions.open(permission) }}>{t('Open Settings')}</button>}
     </div>}
     <ScrollFade>
     <div ref={scroll} data-testid="widget-preview-text" className="widget-preview-conversation" role="log" aria-live="off" aria-label={t('Transcript')}

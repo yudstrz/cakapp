@@ -28,7 +28,7 @@ export function ShareOnlineModal({
     setErrorMsg('')
     try {
       await beforeUse()
-      const res = await window.yogurt.share.getOnline(id)
+      const res = await window.cakapp.share.getOnline(id)
       setState(res)
       if (res.ok) {
         setWorkspaceId(res.workspaceId || res.workspaces[0]?.id || '')
@@ -49,7 +49,7 @@ export function ShareOnlineModal({
     setErrorMsg('')
     setStatusMsg('')
     try {
-      const res = await window.yogurt.share.setOnline(id, {
+      const res = await window.cakapp.share.setOnline(id, {
         shareMode: nextMode,
         workspaceId: nextMode === 'workspace' ? workspaceId || null : null,
         rotateToken: rotate,
@@ -74,7 +74,7 @@ export function ShareOnlineModal({
     setErrorMsg('')
     setStatusMsg('')
     try {
-      const res = await window.yogurt.share.inviteEmail(id, clean, inviteRole)
+      const res = await window.cakapp.share.inviteEmail(id, clean, inviteRole)
       if (!res.ok) {
         setErrorMsg(res.message || t("Cakapp couldn't update sharing settings. Try again."))
         return
@@ -94,7 +94,7 @@ export function ShareOnlineModal({
     setErrorMsg('')
     setStatusMsg('')
     try {
-      const res = await window.yogurt.share.removeInvite(id, email)
+      const res = await window.cakapp.share.removeInvite(id, email)
       if (!res.ok) {
         setErrorMsg(res.message || t("Cakapp couldn't update sharing settings. Try again."))
         return
@@ -147,7 +147,7 @@ export function ShareOnlineModal({
                     type="button"
                     data-dialog-focus
                     onClick={() => {
-                      void window.yogurt.auth.signInWithBrowser()
+                      void window.cakapp.auth.signInWithBrowser()
                       onClose()
                     }}
                     className="workspace-button share-modal-primary"

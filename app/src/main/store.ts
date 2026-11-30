@@ -10,6 +10,8 @@ import { unusedPreparedNote } from '../shared/agendaNote'
 import { speakerOrder } from '../shared/speakerColors'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { existsSync, renameSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { sourceOf, type TitleSource } from './titles'
 import { libraryTables } from './library/store'
 import { DEFAULT_FOLDER_APPEARANCE, isFolderIcon, isFolderColor, type FolderAppearance } from '../shared/folderAppearance'
@@ -1012,6 +1014,29 @@ export class Store {
       }
       return true
     })
+  }
+}
+
+export function resolveDatabasePath(dir: string): string {
+  const target = join(dir, 'cakapp.db')
+  const legacy = join(dir, 'yogurt.db')
+  if (existsSync(target) || !existsSync(legacy)) return target
+  try {
+    const db = new DatabaseSync(legacy)
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    } finally {
+      db.close()
+    }
+    renameSync(legacy, target)
+    for (const suffix of ['-wal', '-shm']) {
+      const sidecar = legacy + suffix
+      if (existsSync(sidecar)) rmSync(sidecar, { force: true })
+    }
+    return target
+  } catch (err) {
+    console.warn('Could not migrate yogurt.db to cakapp.db, keeping legacy path:', err)
+    return existsSync(target) ? target : legacy
   }
 }
 

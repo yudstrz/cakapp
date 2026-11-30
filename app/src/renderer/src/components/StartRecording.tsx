@@ -27,18 +27,18 @@ export function StartRecording({ folderId, onUploaded, onGone, emptyActions, com
   const load = useCallback(async () => {
     const mine = ++seq.current
     try {
-      const day = await window.yogurt.calendar.day(Date.now())
+      const day = await window.cakapp.calendar.day(Date.now())
       if (mine === seq.current) { setEvents(day.status === 'granted' ? day.events : []); setNow(Date.now()) }
     } catch { if (mine === seq.current) setEvents([]) }
   }, [])
   useEffect(() => {
-    if (!window.yogurt.capabilities.calendar) return
+    if (!window.cakapp.capabilities.calendar) return
     setEvents([])
     void load()
     const refresh = () => { setNow(Date.now()); void load() }
     const timer = setInterval(refresh, 60_000)
-    const off = window.yogurt.calendar.onChange(() => { setEvents([]); refresh() })
-    const offMeetings = window.yogurt.meetings.onChange(refresh)
+    const off = window.cakapp.calendar.onChange(() => { setEvents([]); refresh() })
+    const offMeetings = window.cakapp.meetings.onChange(refresh)
     window.addEventListener('focus', refresh)
     return () => { seq.current++; off(); offMeetings(); clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [load, today])
@@ -52,15 +52,15 @@ export function StartRecording({ folderId, onUploaded, onGone, emptyActions, com
   useLayoutEffect(() => {
     setActions(document.getElementById('workspace-actions'))
     let active = true, updated = false
-    const off = window.yogurt.widget.onState((view) => { updated = true; setRecording(lastRecording = view?.kind === 'recording') })
-    void window.yogurt.widget.state().then((view) => { if (active && !updated) setRecording(lastRecording = view?.kind === 'recording') })
+    const off = window.cakapp.widget.onState((view) => { updated = true; setRecording(lastRecording = view?.kind === 'recording') })
+    void window.cakapp.widget.state().then((view) => { if (active && !updated) setRecording(lastRecording = view?.kind === 'recording') })
     return () => { active = false; off() }
   }, [])
   const start = async (eventId: string | null) => {
     if (starting || recording !== false) return
     setStarting(true); setOpen(false); toasts.close('start-recording-message')
     try {
-      const result = await window.yogurt.meetings.start(eventId, folderId)
+      const result = await window.cakapp.meetings.start(eventId, folderId)
       if ('error' in result) {
         if (result.error === 'gone') { setEvents([]); void load(); onGone?.() }
         toasts.add({ id: 'start-recording-message', data: { testId: 'start-recording-message' }, title: result.error === 'gone' ? t('That meeting is no longer on your calendar.') : t("Cakapp couldn't start the notes. Try again in a moment.") })

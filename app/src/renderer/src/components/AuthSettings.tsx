@@ -17,7 +17,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
     let active = true
     let loggedIn = false
     const syncState = (notifyDoneOnLogin: boolean) => {
-      void window.yogurt.auth.state().then(value => {
+      void window.cakapp.auth.state().then(value => {
         if (!active) return
         const justSignedIn = !loggedIn && !!value.user
         loggedIn = !!value.user
@@ -31,7 +31,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
       })
     }
     syncState(false)
-    const off = window.yogurt.auth.onChanged(next => {
+    const off = window.cakapp.auth.onChanged(next => {
       if (!active) return
       loggedIn = !!next.user
       setState(next)
@@ -45,7 +45,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
     return () => { active = false; off(); window.removeEventListener('focus', onFocus) }
   }, [onDone])
 
-  const finish = (result: Awaited<ReturnType<typeof window.yogurt.auth.signIn>>) => {
+  const finish = (result: Awaited<ReturnType<typeof window.cakapp.auth.signIn>>) => {
     setError('')
     if (!result.ok) { setMessage(''); setError(t(result.error)); return }
     setState(result.state)
@@ -67,8 +67,8 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
     setBusy(true); setError(''); setMessage('')
     try {
       finish(register
-        ? await window.yogurt.auth.signUp(email, password, name)
-        : await window.yogurt.auth.signIn(email, password))
+        ? await window.cakapp.auth.signUp(email, password, name)
+        : await window.cakapp.auth.signIn(email, password))
     } catch {
       setError(t('auth-generic-error'))
     } finally {
@@ -79,7 +79,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
   const google = async () => {
     if (busy) return
     setBusy(true); setError(''); setMessage('')
-    try { finish(await window.yogurt.auth.signInWithGoogle()) }
+    try { finish(await window.cakapp.auth.signInWithGoogle()) }
     catch { setError(t('auth-generic-error')) }
     finally { setBusy(false) }
   }
@@ -87,14 +87,14 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
   const browser = async () => {
     if (busy) return
     setBusy(true); setError(''); setMessage('')
-    try { finish(await window.yogurt.auth.signInWithBrowser()) }
+    try { finish(await window.cakapp.auth.signInWithBrowser()) }
     catch { setError(t('auth-generic-error')) }
     finally { setBusy(false) }
   }
 
   const signOut = async () => {
     setBusy(true); setError(''); setMessage('')
-    try { finish(await window.yogurt.auth.signOut()) }
+    try { finish(await window.cakapp.auth.signOut()) }
     catch { setError(t('auth-generic-error')) }
     finally { setBusy(false) }
   }

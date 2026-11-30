@@ -10,11 +10,11 @@ function calendarList() {
   if (!watching) {
     watching = true
     const invalidate = () => { calendars = undefined }
-    window.yogurt.calendar.onChange(invalidate)
+    window.cakapp.calendar.onChange(invalidate)
     window.addEventListener('focus', invalidate)
   }
   if (!calendars) {
-    const read = window.yogurt.calendar.list()
+    const read = window.cakapp.calendar.list()
     calendars = read
     void read.then(value => { if (value.status !== 'granted' && calendars === read) calendars = undefined }, () => { if (calendars === read) calendars = undefined })
   }
@@ -28,17 +28,17 @@ export function useNoteCalendar(m: Meeting) {
   const refresh = useCallback(() => setRevision(n => n + 1), [])
   const at = m.eventStartedAt ?? m.startedAt
   const key = `${m.id}/${m.eventId}/${at}`
-  const enabled = window.yogurt.capabilities.calendar && !!m.eventId
+  const enabled = window.cakapp.capabilities.calendar && !!m.eventId
   useEffect(() => {
     if (!enabled) return
     let active = true
     void Promise.all([
-      window.yogurt.calendar.day(at, 'link-event').catch(() => ({ status: 'error' as const, events: [] })),
+      window.cakapp.calendar.day(at, 'link-event').catch(() => ({ status: 'error' as const, events: [] })),
       calendarList().catch(() => null),
     ]).then(([result, list]) => {
       if (active) setDetails({ key, result, colors: Object.fromEntries((list?.calendars ?? []).filter(c => /^#[0-9a-f]{6}$/i.test(c.color ?? '')).map(c => [c.id, c.color!])) })
     })
-    const off = window.yogurt.calendar.onChange(refresh)
+    const off = window.cakapp.calendar.onChange(refresh)
     window.addEventListener('focus', refresh)
     return () => { active = false; off(); window.removeEventListener('focus', refresh) }
   }, [enabled, key, at, revision, refresh])

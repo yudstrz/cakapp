@@ -349,4 +349,6 @@ const api: CakappApi = {
     },
   },
 }
+contextBridge.exposeInMainWorld('cakapp', api)
+// Keep window.yogurt alias for existing e2e tests and legacy preload callers.
 contextBridge.exposeInMainWorld('yogurt', api)

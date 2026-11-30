@@ -12,13 +12,13 @@ export function NotesModelWait({ children, downloading }: { children: ReactNode;
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
   useEffect(() => {
-    const off = window.yogurt.setup.onState((s) => { setSetup(s); if (!s.notesError) setRetryFailed(false) })
-    void window.yogurt.setup.state().then((s) => setSetup((current) => current ?? s))
+    const off = window.cakapp.setup.onState((s) => { setSetup(s); if (!s.notesError) setRetryFailed(false) })
+    void window.cakapp.setup.state().then((s) => setSetup((current) => current ?? s))
     return off
   }, [])
   const retry = async () => {
     setRetrying(true); setRetryFailed(false)
-    try { await window.yogurt.setup.retry() } catch { setRetryFailed(true) }
+    try { await window.cakapp.setup.retry() } catch { setRetryFailed(true) }
     finally { setRetrying(false) }
   }
   if (!setup?.notesError) {

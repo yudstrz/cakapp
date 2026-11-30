@@ -33,23 +33,23 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
     let active = true
     let loggedIn = false
     const take = (next: AuthState) => { if (!active) return; loggedIn = !!next.user; setAuth(next) }
-    void window.yogurt.auth.state().then(take).catch(() => {})
-    const offIpc = window.yogurt.auth.onChanged(take)
+    void window.cakapp.auth.state().then(take).catch(() => {})
+    const offIpc = window.cakapp.auth.onChanged(take)
     const onAuthChanged = (e: Event) => {
       const next = (e as CustomEvent<AuthState>).detail
       if (next) take(next)
-      else void window.yogurt.auth.state().then(take).catch(() => {})
+      else void window.cakapp.auth.state().then(take).catch(() => {})
     }
-    const onFocus = () => { if (!loggedIn) void window.yogurt.auth.state().then(take).catch(() => {}) }
+    const onFocus = () => { if (!loggedIn) void window.cakapp.auth.state().then(take).catch(() => {}) }
     window.addEventListener('cakapp:auth-changed', onAuthChanged)
     window.addEventListener('focus', onFocus)
     return () => { active = false; offIpc(); window.removeEventListener('cakapp:auth-changed', onAuthChanged); window.removeEventListener('focus', onFocus) }
   }, [])
   useEffect(() => {
     let active = true, updated = false
-    const off = window.yogurt.widget.onState((view) => { updated = true; setRecording(view) })
-    void window.yogurt.widget.state().then((view) => { if (active && !updated) setRecording(view) })
-    const offAiFallback = window.yogurt.ai?.onFallback?.((reason) => {
+    const off = window.cakapp.widget.onState((view) => { updated = true; setRecording(view) })
+    void window.cakapp.widget.state().then((view) => { if (active && !updated) setRecording(view) })
+    const offAiFallback = window.cakapp.ai?.onFallback?.((reason) => {
       toasts.add({ title: reason, timeout: 6000 })
     })
     return () => { active = false; off(); offAiFallback?.() }
@@ -69,7 +69,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
       const target = askDestination(route)
       if (target.kind === 'focus') document.getElementById('library-question')?.focus({ preventScroll: true })
       else if (target.kind === 'panel') document.getElementById('meeting-ask')?.click()
-      else void window.yogurt.conversations.current(target.chips).then(id => go(`/chat/${id}`)).catch(error => {
+      else void window.cakapp.conversations.current(target.chips).then(id => go(`/chat/${id}`)).catch(error => {
         console.error('Opening Ask failed', error)
         toasts.add({ title: t("Cakapp couldn't make that change. Try again.") })
       })
@@ -79,8 +79,8 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
       e.preventDefault()
       if (!e.repeat && !e.isComposing) ask()
     }
-    const fromMenu = () => { void window.yogurt.nav.takeAsk().then(pending => { if (pending) ask() }) }
-    const off = window.yogurt.nav.onAsk(fromMenu)
+    const fromMenu = () => { void window.cakapp.nav.takeAsk().then(pending => { if (pending) ask() }) }
+    const off = window.cakapp.nav.onAsk(fromMenu)
     fromMenu()
     window.addEventListener('keydown', key)
     return () => { off(); window.removeEventListener('keydown', key) }

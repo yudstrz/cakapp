@@ -213,7 +213,7 @@ export function DeleteRecording({ id, onCancel, onDeleted }: { id: string; onCan
   const yes = async () => {
     if (busy) return
     setBusy(true); setFailed(undefined)
-    const result = await window.yogurt.audio.delete(id).catch(() => 'failed' as const)
+    const result = await window.cakapp.audio.delete(id).catch(() => 'failed' as const)
     setBusy(false)
     if (result === 'deleted') void recordingDeletedToast()
     if (result === 'deleted' || result === 'missing') onDeleted()

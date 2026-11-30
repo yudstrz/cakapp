@@ -40,7 +40,7 @@ export function NextMeetingSetting({ visible, on, onChange }: { visible: boolean
 const THEMES = () => [['system', osWords({ mac: t('Match my Mac'), windows: t('Match Windows'), linux: t('Match my system') })], ['light', t('Light')], ['dark', t('Dark')]] as const
 // each computer's own words for starting at login and its icon's place: the menu bar, the notification area, the tray
 const loginLabel = () => osWords({ mac: t('Open Cakapp when your Mac starts'), windows: t('Open Cakapp when Windows starts'), linux: t('Open Cakapp when you log in') })
-const trayLabel = () => window.yogurt.os === 'win32' ? t('Show Cakapp in the notification area') : t('Show Cakapp in the tray')
+const trayLabel = () => window.cakapp.os === 'win32' ? t('Show Cakapp in the notification area') : t('Show Cakapp in the tray')
 
 const settingsRetried = new EventTarget()
 
@@ -81,25 +81,25 @@ function useSettingSave(actionId: string, refresh: () => void) {
 /** focus: the setting requested by the entry point */
 export function Settings({ revision = 0, focus }: { revision?: number; focus?: string }) {
   const [perms, setPerms] = useState<PermissionStatus>()
-  const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.yogurt.settings.get>>>()
+  const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.cakapp.settings.get>>>()
   const [name, setName] = useState('')
   const [generalReady, setGeneralReady] = useState(false)
   const scroll = useScrollMemory<HTMLDivElement>('settings', !!prefs && !!perms)
-  useEffect(() => { void window.yogurt.settings.get().then(setPrefs) }, [revision])
-  const reload = useCallback(() => { void window.yogurt.permissions.status().then(setPerms) }, [])
+  useEffect(() => { void window.cakapp.settings.get().then(setPrefs) }, [revision])
+  const reload = useCallback(() => { void window.cakapp.permissions.status().then(setPerms) }, [])
   useEffect(() => {
     reload()
-    void window.yogurt.settings.get().then((p) => { setPrefs(p); setName(p.myName) })
+    void window.cakapp.settings.get().then((p) => { setPrefs(p); setName(p.myName) })
     // back from System Settings: show what changed there
     window.addEventListener('focus', reload)
     return () => window.removeEventListener('focus', reload)
   }, [reload])
   const refreshGeneral = useCallback(() => {
-    void window.yogurt.settings.get().then(p => { setPrefs(p); setName(p.myName) })
+    void window.cakapp.settings.get().then(p => { setPrefs(p); setName(p.myName) })
   }, [])
   const general = useSettingSave('settings-save-retry', refreshGeneral)
   const theme = (v: Theme) => general.save(async () => {
-    await window.yogurt.settings.setTheme(v)
+    await window.cakapp.settings.setTheme(v)
     setPrefs(p => p && { ...p, theme: v })
   }, 'settings-theme-retry')
   /** saved when they leave the field or press Return; blank goes back to the Mac's name */
@@ -109,36 +109,36 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
     const next = clean || prefs.macName
     if (next === prefs.myName) { setName(next); return }
     void general.save(async () => {
-      await window.yogurt.settings.setName(clean)
+      await window.cakapp.settings.setName(clean)
       setName(next); setPrefs(p => p && { ...p, myName: next })
     }, 'settings-name-retry')
   }
   const login = () => {
     if (!prefs) return
     const on = !prefs.openAtLogin
-    void general.save(async () => { await window.yogurt.settings.setOpenAtLogin(on); setPrefs(p => p && { ...p, openAtLogin: on }) }, 'settings-login-retry')
+    void general.save(async () => { await window.cakapp.settings.setOpenAtLogin(on); setPrefs(p => p && { ...p, openAtLogin: on }) }, 'settings-login-retry')
   }
   const autoStop = () => {
     if (!prefs) return
     const on = !prefs.stopWhenCallEnds
-    void general.save(async () => { await window.yogurt.settings.setStopWhenCallEnds(on); setPrefs(p => p && { ...p, stopWhenCallEnds: on }) }, 'settings-auto-stop-retry')
+    void general.save(async () => { await window.cakapp.settings.setStopWhenCallEnds(on); setPrefs(p => p && { ...p, stopWhenCallEnds: on }) }, 'settings-auto-stop-retry')
   }
   const menuBar = async () => {
     if (!prefs) return
-    await window.yogurt.settings.setShowInMenuBar(!prefs.showInMenuBar)
-    setPrefs(await window.yogurt.settings.get())
+    await window.cakapp.settings.setShowInMenuBar(!prefs.showInMenuBar)
+    setPrefs(await window.cakapp.settings.get())
   }
   const recordingPill = () => {
     if (!prefs?.showInMenuBar || general.busy) return
     const on = !prefs.showRecordingPill
     void general.save(async () => {
-      await window.yogurt.settings.setShowRecordingPill(on)
-      setPrefs(await window.yogurt.settings.get())
+      await window.cakapp.settings.setShowRecordingPill(on)
+      setPrefs(await window.cakapp.settings.get())
     }, 'recording-pill-retry')
   }
   const visibility = async (choice: AppVisibility) => {
-    await window.yogurt.settings.setAppVisibility(choice)
-    setPrefs(await window.yogurt.settings.get())
+    await window.cakapp.settings.setAppVisibility(choice)
+    setPrefs(await window.cakapp.settings.get())
   }
 
   return (
@@ -200,7 +200,7 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                 className="settings-toggle"><span className="settings-toggle-knob" /></button>
             </div>}
             <NextMeetingSetting visible={!!prefs?.showInMenuBar} on={prefs?.showNextMeeting ?? true} onChange={async on => {
-              await window.yogurt.settings.setShowNextMeeting(on)
+              await window.cakapp.settings.setShowNextMeeting(on)
               setPrefs(p => p && { ...p, showNextMeeting: on })
             }} />
             {onMac() && <div className="settings-row">
@@ -230,12 +230,12 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                 <p className="settings-description">{t('Show a brief reminder when recording starts.')}</p>
               </div>
               <button data-testid="recording-reminder-toggle" disabled={!prefs || general.busy} role="switch" aria-checked={!!prefs?.recordingReminder} aria-label={t('Recording reminder')}
-                onClick={() => { if (!prefs) return; const on = !prefs.recordingReminder; void general.save(async () => { await window.yogurt.settings.setRecordingReminder(on); setPrefs(p => p && { ...p, recordingReminder: on }) }, 'recording-reminder-retry') }}
+                onClick={() => { if (!prefs) return; const on = !prefs.recordingReminder; void general.save(async () => { await window.cakapp.settings.setRecordingReminder(on); setPrefs(p => p && { ...p, recordingReminder: on }) }, 'recording-reminder-retry') }}
                 className="settings-toggle"><span className="settings-toggle-knob" /></button>
             </div>
 
             <RecordingSetting reveal={focus === 'recordings' && generalReady && !!perms} on={prefs?.keepRecordings ?? true} disabled={!prefs} onChange={async on => {
-              await window.yogurt.settings.setKeepRecordings(on)
+              await window.cakapp.settings.setKeepRecordings(on)
               setPrefs(p => p && { ...p, keepRecordings: on })
             }} />
             <div className="settings-row">
@@ -248,7 +248,7 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                   if (!prefs) return
                   const on = !prefs.cloudAudioUpload
                   void general.save(async () => {
-                    await window.yogurt.settings.setCloudAudioUpload(on)
+                    await window.cakapp.settings.setCloudAudioUpload(on)
                     setPrefs(p => p && { ...p, cloudAudioUpload: on })
                   }, 'cloud-audio-upload-retry')
                 }}><span className="settings-toggle-knob" /></button>
@@ -263,7 +263,7 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                   if (!prefs) return
                   const on = !prefs.includeRecordingCredit
                   void general.save(async () => {
-                    await window.yogurt.settings.setIncludeRecordingCredit(on)
+                    await window.cakapp.settings.setIncludeRecordingCredit(on)
                     setPrefs(p => p && { ...p, includeRecordingCredit: on })
                   }, 'recording-credit-retry')
                 }}><span className="settings-toggle-knob" /></button>
@@ -276,10 +276,10 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
               </div>
               <div className="flex items-center gap-2">
                 {prefs?.customModelsDir && <button type="button" data-testid="models-dir-reset" disabled={general.busy} className="workspace-button settings-action" onClick={() => {
-                  void general.save(async () => { const next = await window.yogurt.settings.resetModelsDir(); setPrefs(p => p && { ...p, modelsDir: next, customModelsDir: undefined }) }, 'settings-models-dir-reset')
+                  void general.save(async () => { const next = await window.cakapp.settings.resetModelsDir(); setPrefs(p => p && { ...p, modelsDir: next, customModelsDir: undefined }) }, 'settings-models-dir-reset')
                 }}>{t('Default')}</button>}
                 <button id="models-dir-pick" type="button" data-testid="models-dir-pick" aria-describedby="models-dir-description" disabled={!prefs || general.busy} className="workspace-button settings-action" onClick={() => {
-                  void general.save(async () => { const next = await window.yogurt.settings.pickModelsDir(); if (next) setPrefs(p => p && { ...p, modelsDir: next, customModelsDir: next }) }, 'settings-models-dir-pick')
+                  void general.save(async () => { const next = await window.cakapp.settings.pickModelsDir(); if (next) setPrefs(p => p && { ...p, modelsDir: next, customModelsDir: next }) }, 'settings-models-dir-pick')
                 }}>{t('Choose folder')}</button>
               </div>
             </div>
@@ -287,10 +287,10 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
 
           <h2 className="settings-section-heading">{t('What Cakapp can use')}</h2>
           <LoadingContent pending={!perms}><ul className="settings-group">
-            {supportedKinds(window.yogurt.capabilities).map((k) => <PermissionRow key={k} kind={k} status={perms?.[k]} onAsk={() => void window.yogurt.permissions.request(k).then(reload)} />)}
+            {supportedKinds(window.cakapp.capabilities).map((k) => <PermissionRow key={k} kind={k} status={perms?.[k]} onAsk={() => void window.cakapp.permissions.request(k).then(reload)} />)}
           </ul></LoadingContent>
 
-          {window.yogurt.capabilities.calendar && <CalendarSettings connect={focus === 'calendar'} />}
+          {window.cakapp.capabilities.calendar && <CalendarSettings connect={focus === 'calendar'} />}
 
           <h2 className="settings-section-heading">{t('Language')}</h2>
           <div data-testid="settings-language" className="settings-group">
@@ -303,7 +303,7 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
           <Backup
             markdownBackupDir={prefs?.markdownBackupDir}
             onMarkdownBackupChange={(dir) => setPrefs((p) => (p ? { ...p, markdownBackupDir: dir } : p))}
-            onImported={() => { void window.yogurt.settings.get().then(setPrefs) }}
+            onImported={() => { void window.cakapp.settings.get().then(setPrefs) }}
           />
 
           <AiApps />
@@ -332,8 +332,8 @@ function NotesModel({ reveal = false }: { reveal?: boolean }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let current = false, active = true
-    const off = window.yogurt.setup.onState(state => { current = true; setSetup(state) })
-    void window.yogurt.setup.state().then(state => { if (active && !current) setSetup(state) })
+    const off = window.cakapp.setup.onState(state => { current = true; setSetup(state) })
+    void window.cakapp.setup.state().then(state => { if (active && !current) setSetup(state) })
     return () => { active = false; off() }
   }, [])
   if (!setup?.notesUpgradeBytes) return null
@@ -341,9 +341,9 @@ function NotesModel({ reveal = false }: { reveal?: boolean }) {
   const act = async () => {
     setBusy(true); setFailed(false)
     try {
-      if (setup.notesUpgradeInstalled) await window.yogurt.setup.removeUpgrade()
-      else if (downloading) await window.yogurt.setup.skipUpgrade()
-      else await window.yogurt.setup.downloadUpgrade()
+      if (setup.notesUpgradeInstalled) await window.cakapp.setup.removeUpgrade()
+      else if (downloading) await window.cakapp.setup.skipUpgrade()
+      else await window.cakapp.setup.downloadUpgrade()
     } catch { setFailed(true) }
     finally { setBusy(false) }
   }
@@ -368,10 +368,10 @@ function NotesModel({ reveal = false }: { reveal?: boolean }) {
 /** Settings → Language: the interface's language, the Mac's unless one is picked. It changes at once, in every window */
 function AppLanguage() {
   const [s, setS] = useState<{ language: string; systemLocale: string }>()
-  useEffect(() => { void window.yogurt.settings.get().then(setS) }, [])
+  useEffect(() => { void window.cakapp.settings.get().then(setS) }, [])
   const pick = (language: string) => {
     setS((p) => p && { ...p, language })
-    void window.yogurt.settings.setLanguage(language).then(applyLanguage)
+    void window.cakapp.settings.setLanguage(language).then(applyLanguage)
   }
   const system = LOCALES.find((l) => l.id === s?.systemLocale)?.name ?? 'English'
   return (
@@ -395,10 +395,10 @@ function AppLanguage() {
 
 function SummaryLanguage() {
   const [language, setLanguage] = useState<string>()
-  useEffect(() => { void window.yogurt.settings.get().then((s) => setLanguage(s.summaryLanguage)) }, [])
+  useEffect(() => { void window.cakapp.settings.get().then((s) => setLanguage(s.summaryLanguage)) }, [])
   const pick = (value: string) => {
     setLanguage(value)
-    void window.yogurt.settings.setSummaryLanguage(value)
+    void window.cakapp.settings.setSummaryLanguage(value)
   }
   return (
     <LoadingContent pending={language === undefined}><div className="settings-row">
@@ -438,7 +438,7 @@ export function PermissionRow({ kind, status, onAsk }: { kind: PermissionKind; s
         <p className="settings-description">{c.reason}</p>
       </div>
       {status !== 'restricted' && (ask || settingsPage(globalThis.window?.yogurt?.os ?? 'darwin', kind)) ? (
-        <button data-testid={ask ? 'permission-ask' : 'permission-open'} onClick={ask ? onAsk : () => void window.yogurt.permissions.open(kind)}
+        <button data-testid={ask ? 'permission-ask' : 'permission-open'} onClick={ask ? onAsk : () => void window.cakapp.permissions.open(kind)}
           className={`workspace-button settings-action${granted ? '' : ' primary'}`}>
           <span>{!status || granted ? t('Manage') : turnOn ? t('Turn on') : osWords({ mac: t('Open System Settings'), other: t('Open Settings') })}</span>
           {!ask && <ExternalLink size={13} aria-hidden="true" className="shrink-0 rtl:-scale-x-100" />}
@@ -456,9 +456,9 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
   const [busy, setBusy] = useState<'export' | 'import' | null>(null)
   const [said, setSaid] = useState<Said | null>(null)
   useEffect(() => {
-    const check = () => void window.yogurt.backup.status().then((s) => setRecording(s.recording))
+    const check = () => void window.cakapp.backup.status().then((s) => setRecording(s.recording))
     check()
-    return window.yogurt.meetings.onChange(check)
+    return window.cakapp.meetings.onChange(check)
   }, [])
   const exportAll = async () => {
     setBusy('export'); setSaid(null)
@@ -466,14 +466,14 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
     if (!await flushOpenNotes().catch(() => false)) {
       setBusy(null); setSaid({ kind: 'error', text: t("Couldn't save your latest changes. Return to your note and try again.") }); return
     }
-    const r = await window.yogurt.backup.export().catch(() => ({ ok: false, error: 'failed' } as const)).finally(() => setBusy(null))
+    const r = await window.cakapp.backup.export().catch(() => ({ ok: false, error: 'failed' } as const)).finally(() => setBusy(null))
     if (r.ok) setSaid({ kind: 'exported', count: r.meetings })
     else if (r.error === 'failed') setSaid({ kind: 'error', text: t("Couldn't save the backup. Try again, or pick another place.") })
     else if (r.error === 'unsaved') setSaid({ kind: 'error', text: t("Save your latest note changes before exporting a backup."), meetingId: r.meetingId })
   }
   const importAll = async () => {
     setBusy('import'); setSaid(null)
-    const r = await window.yogurt.backup.import().catch(() => ({ ok: false, error: 'failed' } as const)).finally(() => setBusy(null))
+    const r = await window.cakapp.backup.import().catch(() => ({ ok: false, error: 'failed' } as const)).finally(() => setBusy(null))
     if (r.ok) { onImported(); setSaid({ kind: 'imported', added: r.added, skipped: r.skipped }); return }
     const text = {
       cancelled: '', recording: t('You can import once the recording stops.'),
@@ -503,12 +503,12 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
             <p data-testid="backup-said" data-kind={said.kind} className={`settings-backup-status ${said.kind === 'error' ? 'text-danger' : 'text-ink'}`}>
               {said.kind === 'exported' && <>
                 <span className="flex items-center gap-1.5"><Check size={14} aria-hidden="true" className="text-muted" />{t('Exported {count} meetings', { count: said.count })}</span>
-                <button data-testid="backup-show" onClick={() => window.yogurt.backup.show()} className="ghost-btn">{osWords({ mac: t('Show in Finder'), windows: t('Show in File Explorer'), linux: t('Show in Files') })}</button>
+                <button data-testid="backup-show" onClick={() => window.cakapp.backup.show()} className="ghost-btn">{osWords({ mac: t('Show in Finder'), windows: t('Show in File Explorer'), linux: t('Show in Files') })}</button>
               </>}
               {said.kind === 'imported' && <span className="flex items-center gap-1.5"><Check size={14} aria-hidden="true" className="text-muted" />
                 {said.added ? t('Added {count} meetings.', { count: said.added }) : t('Nothing new in this backup.')}
                 {said.skipped > 0 && ' ' + t('{count} were already here.', { count: said.skipped })}</span>}
-              {said.kind === 'error' && <>{said.text}{said.meetingId && <button data-testid="backup-open-note" className="ghost-btn" onClick={() => window.yogurt.nav.go(`/note/${said.meetingId}`)}>{t('Open note')}</button>}</>}
+              {said.kind === 'error' && <>{said.text}{said.meetingId && <button data-testid="backup-open-note" className="ghost-btn" onClick={() => window.cakapp.nav.go(`/note/${said.meetingId}`)}>{t('Open note')}</button>}</>}
             </p>
           )}
         </div>
@@ -522,12 +522,12 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
           <div className="flex items-center gap-2">
             {markdownBackupDir && (
               <button type="button" data-testid="markdown-backup-clear" disabled={!!busy} className="workspace-button settings-action"
-                onClick={() => { void window.yogurt.settings.clearMarkdownBackupDir().then(() => onMarkdownBackupChange(undefined)) }}>
+                onClick={() => { void window.cakapp.settings.clearMarkdownBackupDir().then(() => onMarkdownBackupChange(undefined)) }}>
                 {t('Turn off')}
               </button>
             )}
             <button id="markdown-backup-pick" type="button" data-testid="markdown-backup-pick" aria-describedby="markdown-backup-desc" disabled={!!busy} className="workspace-button settings-action"
-              onClick={() => { void window.yogurt.settings.pickMarkdownBackupDir().then((dir) => { if (dir) onMarkdownBackupChange(dir) }) }}>
+              onClick={() => { void window.cakapp.settings.pickMarkdownBackupDir().then((dir) => { if (dir) onMarkdownBackupChange(dir) }) }}>
               {t('Choose folder')}
             </button>
           </div>
@@ -542,12 +542,12 @@ function AiApps() {
   const [status, setStatus] = useState<McpStatus>()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    void window.yogurt.mcp.status().then(setStatus)
-    return window.yogurt.mcp.onClients((clients) => setStatus((s) => s && { ...s, clients }))
+    void window.cakapp.mcp.status().then(setStatus)
+    return window.cakapp.mcp.onClients((clients) => setStatus((s) => s && { ...s, clients }))
   }, [])
-  const change = useSettingSave('ai-apps-retry', useCallback(() => { void window.yogurt.mcp.status().then(setStatus) }, []))
-  const toggle = () => status && change.save(async () => { setStatus(await window.yogurt.mcp.set(!status.enabled)) })
-  const toggleChanges = () => status && change.save(async () => { setStatus(await window.yogurt.mcp.setChanges(!status.changes)) })
+  const change = useSettingSave('ai-apps-retry', useCallback(() => { void window.cakapp.mcp.status().then(setStatus) }, []))
+  const toggle = () => status && change.save(async () => { setStatus(await window.cakapp.mcp.set(!status.enabled)) })
+  const toggleChanges = () => status && change.save(async () => { setStatus(await window.cakapp.mcp.setChanges(!status.changes)) })
   const copy = () => { if (status) void navigator.clipboard.writeText(status.command).then(() => setCopied(true)) }
   const on = !!status?.enabled
   return (
@@ -604,17 +604,17 @@ function Updates() {
   const [uninstalling, setUninstalling] = useState(false)
   const [uninstallMsg, setUninstallMsg] = useState('')
   useEffect(() => {
-    void window.yogurt.updates.status().then(setStatus)
-    return window.yogurt.updates.onStatus(setStatus)
+    void window.cakapp.updates.status().then(setStatus)
+    return window.cakapp.updates.onStatus(setStatus)
   }, [])
-  const change = useSettingSave('updates-save-retry', useCallback(() => { void window.yogurt.updates.status().then(setStatus) }, []))
-  const toggle = () => status && change.save(async () => { setStatus(await window.yogurt.updates.set(!status.on)) })
-  const restart = () => void window.yogurt.updates.restart().then((ok) => setBlocked(!ok))
+  const change = useSettingSave('updates-save-retry', useCallback(() => { void window.cakapp.updates.status().then(setStatus) }, []))
+  const toggle = () => status && change.save(async () => { setStatus(await window.cakapp.updates.set(!status.on)) })
+  const restart = () => void window.cakapp.updates.restart().then((ok) => setBlocked(!ok))
   const runUninstall = async (purgeData: boolean) => {
     setUninstalling(true)
     setUninstallMsg('')
     try {
-      const res = await window.yogurt.updates.uninstall({ purgeData })
+      const res = await window.cakapp.updates.uninstall({ purgeData })
       if (!res.ok) {
         setUninstallMsg(
           res.reason === 'recording'
@@ -656,10 +656,10 @@ function Updates() {
           {status?.state === 'ready' &&
             <button data-testid="updates-restart" onClick={restart} className="workspace-button settings-action primary">{t('Restart Cakapp')}</button>}
           {status?.available && status.on && (status.state === 'idle' || status.state === 'latest' || status.state === 'error') &&
-            <button data-testid="updates-check" onClick={() => void window.yogurt.updates.check()} className="workspace-button settings-action">{status.state === 'error' ? t('Try again') : t('Check now')}</button>}
+            <button data-testid="updates-check" onClick={() => void window.cakapp.updates.check()} className="workspace-button settings-action">{status.state === 'error' ? t('Try again') : t('Check now')}</button>}
         </div>
 
-        {window.yogurt.os === 'win32' && (
+        {window.cakapp.os === 'win32' && (
           <div className="settings-row">
             <div className="settings-row-copy space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">

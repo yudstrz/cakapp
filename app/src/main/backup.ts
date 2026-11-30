@@ -13,7 +13,7 @@ import { isId } from './ipcArgs'
 import { pack, unpack } from './zip'
 
 /**
- * A backup is one zip: manifest.json, a snapshot of yogurt.db and meetings/<id>/ with each meeting's recordings.
+ * A backup is one zip: manifest.json, a snapshot of cakapp.db and meetings/<id>/ with each meeting's recordings.
  * Importing adds the meetings that are not here yet and never changes or removes one that is.
  */
 export const BACKUP_FORMAT = backupFormat.format
@@ -147,10 +147,10 @@ const cleanup = (dir: string) => rm(dir, { recursive: true, force: true }).catch
 
 /** Everything to one zip: a snapshot of the database (safe while Cakapp runs), each meeting's recordings, and a manifest */
 export async function exportBackup(o: { db: DatabaseSync; meetingsDir: string; out: string; appVersion: string; now?: number; showRecordingPill?: boolean }): Promise<{ meetings: number }> {
-  const work = await mkdtemp(join(tmpdir(), 'yogurt-export-'))
+  const work = await mkdtemp(join(tmpdir(), 'cakapp-export-'))
   let staging: string | undefined
   try {
-    const file = join(work, 'yogurt.db')
+    const file = join(work, 'cakapp.db')
     o.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`)
     const snap = new DatabaseSync(file)
     // meetings in the Trash are on their way out: not in the backup (their rows go with them by ON DELETE CASCADE)
@@ -174,7 +174,7 @@ export async function exportBackup(o: { db: DatabaseSync; meetingsDir: string; o
     await writeFile(join(work, 'manifest.json'), JSON.stringify(manifest, null, 2))
     // Keep the previous backup until its replacement is complete. Stage beside the
     // destination so the final rename stays atomic, including on an external disk.
-    staging = await mkdtemp(join(dirname(o.out), '.yogurt-backup-'))
+    staging = await mkdtemp(join(dirname(o.out), '.cakapp-backup-'))
     const archive = join(staging, 'backup.zip')
     await pack(work, archive)
     await rename(archive, o.out)
@@ -196,7 +196,7 @@ export async function importBackup(o: { db: DatabaseSync; meetingsDir: string; z
   const copied: string[] = []
   let from: DatabaseSync | undefined
   try {
-    work = await mkdtemp(join(tmpdir(), 'yogurt-import-'))
+    work = await mkdtemp(join(tmpdir(), 'cakapp-import-'))
     // Extraction can fail for disk or permission errors; that does not prove the archive is invalid.
     await unpack(o.zip, work)
     let manifest: string
@@ -210,7 +210,8 @@ export async function importBackup(o: { db: DatabaseSync; meetingsDir: string; z
     try { raw = JSON.parse(manifest) } catch { return { ok: false, error: 'invalid' } }
     const ok = checkManifest(raw)
     if (ok !== 'ok') return { ok: false, error: ok }
-    from = new DatabaseSync(join(work, 'yogurt.db'), { readOnly: true })
+    const dbPath = existsSync(join(work, 'cakapp.db')) ? join(work, 'cakapp.db') : join(work, 'yogurt.db')
+    from = new DatabaseSync(dbPath, { readOnly: true })
     if (!tables(from).has('meetings') || !columns(from, 'meetings').some((c) => c.name === 'id')) return { ok: false, error: 'invalid' }
     for (const id of newIds(o.db, from).add) {
       const src = join(work, 'meetings', id), dest = join(o.meetingsDir, id)
