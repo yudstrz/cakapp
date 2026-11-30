@@ -152,12 +152,12 @@ export function hookAuth(d: {
       let failedNetwork = false
       let betterAuthCookie = ''
       try {
-        const { getBetterAuthClient } = await loadBetterAuth()
+        const { getBetterAuthClient, getDesktopAuthCookie } = await loadBetterAuth()
         const ba = getBetterAuthClient() as unknown as {
           getSession: () => Promise<{ data?: { user?: Parameters<typeof accountUser>[0] } | null; error?: unknown } | null>
           getCookie?: () => string
         }
-        betterAuthCookie = ba.getCookie?.() ?? ''
+        betterAuthCookie = getDesktopAuthCookie() || ba.getCookie?.() || ''
         const res = await Promise.race([
           ba.getSession(),
           new Promise<null>((resolve) => {

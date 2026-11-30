@@ -37,11 +37,16 @@ export async function buildDesktopAuthHeaders(): Promise<Record<string, string>>
   const headers: Record<string, string> = {}
 
   try {
-    const { getBetterAuthClient } = await import('./betterAuthClient')
-    const client = getBetterAuthClient() as unknown as { getCookie?: () => string }
-    const cookie = client.getCookie?.()
+    const mod = await import('./betterAuthClient')
+    const cookie = typeof mod.getDesktopAuthCookie === 'function' ? mod.getDesktopAuthCookie() : ''
     if (cookie) {
       headers.Cookie = cookie
+      return headers
+    }
+    const client = typeof mod.getBetterAuthClient === 'function' ? (mod.getBetterAuthClient() as unknown as { getCookie?: () => string }) : null
+    const fallbackCookie = client?.getCookie?.()
+    if (fallbackCookie) {
+      headers.Cookie = fallbackCookie
       return headers
     }
   } catch {

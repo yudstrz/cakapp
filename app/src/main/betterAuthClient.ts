@@ -85,6 +85,52 @@ export function getBetterAuthClient() {
   return (cachedClient ??= createBetterAuth())
 }
 
+/** Extract live decrypted session cookie header string for fetch calls outside better-auth client. */
+export function getDesktopAuthCookie(): string {
+  try {
+    const storage = createSafeBetterAuthStorage()
+    const raw = storage.getItem('better-auth.cookie')
+    if (!raw) return ''
+    let jsonStr = ''
+    if (typeof raw === 'string') {
+      if (safeStorage?.isEncryptionAvailable?.()) {
+        try {
+          // @better-auth/electron encodes safeStorage.encryptString in base64
+          jsonStr = safeStorage.decryptString(Buffer.from(raw, 'base64'))
+        } catch {
+          try {
+            jsonStr = safeStorage.decryptString(Buffer.from(raw))
+          } catch {
+            jsonStr = raw
+          }
+        }
+      } else {
+        jsonStr = raw
+      }
+    } else if (typeof raw === 'object') {
+      jsonStr = JSON.stringify(raw)
+    }
+
+    if (!jsonStr) return ''
+    const parsed = JSON.parse(jsonStr) as Record<string, { value?: string; expires?: string } | string>
+    const pairs: string[] = []
+    const now = new Date()
+    for (const [key, val] of Object.entries(parsed)) {
+      if (!val) continue
+      if (typeof val === 'string') {
+        pairs.push(`${key}=${encodeURIComponent(val)}`)
+      } else if (val.value) {
+        if (val.expires && new Date(val.expires) < now) continue
+        pairs.push(`${key}=${encodeURIComponent(val.value)}`)
+      }
+    }
+    return pairs.join('; ')
+  } catch (err) {
+    console.warn('[betterAuth] Failed to extract auth cookie:', err)
+    return ''
+  }
+}
+
 const deepLinkListeners = new Set<(err?: unknown) => void>()
 
 export function onAuthDeepLink(cb: (err?: unknown) => void): () => void {

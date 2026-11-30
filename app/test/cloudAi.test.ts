@@ -23,6 +23,7 @@ vi.mock('../src/main/paths', () => ({
 
 vi.mock('../src/main/betterAuthClient', () => ({
   getBetterAuthClient: () => ({ getCookie: () => state.cookie }),
+  getDesktopAuthCookie: () => state.cookie,
 }))
 
 import { aiKeyStore } from '../src/main/aiKeyStore'
