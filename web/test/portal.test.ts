@@ -67,7 +67,8 @@ vi.mock('@upstash/ratelimit', () => ({
 
 import { parseByteRange, serveStoredMeetingAudio } from '@/lib/audio-storage';
 import { resetPortalSchemaCacheForTests } from '@/lib/meetings';
-import { POST as sharePost } from '@/app/api/meetings/[id]/share/route';
+import { POST as sharePost, GET as shareGet } from '@/app/api/meetings/[id]/share/route';
+import { GET as invitesGet, POST as invitesPost, DELETE as invitesDelete } from '@/app/api/meetings/[id]/invites/route';
 import { POST as notesPost } from '@/app/api/meetings/[id]/notes/route';
 import { POST as transcriptsPost } from '@/app/api/meetings/[id]/transcripts/route';
 import { GET as publicAudioGet } from '@/app/api/share/[token]/audio/route';
@@ -506,5 +507,118 @@ describe('Hari 4 Portal APIs: Audio Range, RBAC, Share, Search/Ask & Workspaces'
     expect(pulled.meetings).toHaveLength(1);
     expect(pulled.meetings[0].segments[0].track).toBe('me');
     expect(pulled.meetings[0].notes.enhanced).toBe('Ringkasan');
+  });
+
+  it('manages per-meeting email invites, returns share state, and blocks non-owners', async () => {
+    const invites: Array<{ email: string; role: string; created_at: string | null }> = [];
+    mockSql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const q = strings.join('?');
+      if (q.includes('FROM meetings') && q.includes('WHERE id =')) {
+        return [{
+          id: 'm-invite-1',
+          user_id: 'owner-1',
+          workspace_id: null,
+          title: 'Design Review',
+          started_at: 1_700_000_000_000,
+          ended_at: null,
+          attendees: [],
+          language: 'id',
+          app: 'zoom',
+          state: 'done',
+          share_token: 'tok-abc',
+          share_mode: 'public',
+          audio_url: null,
+          audio_mime: null,
+        }];
+      }
+      if (q.includes('FROM workspaces w')) {
+        return [{ id: 'ws-1', name: 'Tim Produk' }];
+      }
+      if (q.includes('INSERT INTO meeting_invites')) {
+        invites.push({ email: String(values[1]), role: String(values[3]), created_at: null });
+        return [];
+      }
+      if (q.includes('DELETE FROM meeting_invites')) {
+        const target = String(values[1]);
+        const idx = invites.findIndex((i) => i.email === target);
+        if (idx >= 0) invites.splice(idx, 1);
+        return [];
+      }
+      if (q.includes('FROM meeting_invites')) {
+        return [...invites];
+      }
+      return [];
+    });
+
+    const getShareRes = await shareGet(
+      new NextRequest('https://cakapp.test/api/meetings/m-invite-1/share'),
+      { params: Promise.resolve({ id: 'm-invite-1' }) },
+    );
+    expect(getShareRes.status).toBe(200);
+    const shareState = await getShareRes.json();
+    expect(shareState.shareMode).toBe('public');
+    expect(shareState.sharePath).toBe('/share/tok-abc');
+    expect(shareState.workspaces).toHaveLength(1);
+
+    const inviteRes = await invitesPost(
+      makeAuthReq('https://cakapp.test/api/meetings/m-invite-1/invites', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'Rekan@Cakapp.Test', role: 'editor' }),
+      }),
+      { params: Promise.resolve({ id: 'm-invite-1' }) },
+    );
+    expect(inviteRes.status).toBe(200);
+    const inviteJson = await inviteRes.json();
+    expect(inviteJson.invite).toEqual({ email: 'rekan@cakapp.test', role: 'editor' });
+    expect(inviteJson.emailSent).toBe(false);
+    expect(inviteJson.invites).toHaveLength(1);
+
+    const listRes = await invitesGet(
+      new NextRequest('https://cakapp.test/api/meetings/m-invite-1/invites'),
+      { params: Promise.resolve({ id: 'm-invite-1' }) },
+    );
+    expect(listRes.status).toBe(200);
+    expect((await listRes.json()).invites).toHaveLength(1);
+
+    const delRes = await invitesDelete(
+      makeAuthReq('https://cakapp.test/api/meetings/m-invite-1/invites', {
+        method: 'DELETE',
+        body: JSON.stringify({ email: 'rekan@cakapp.test' }),
+      }),
+      { params: Promise.resolve({ id: 'm-invite-1' }) },
+    );
+    expect(delRes.status).toBe(200);
+    expect((await delRes.json()).invites).toHaveLength(0);
+
+    // Non-owner cannot invite
+    mockGetSession.mockResolvedValueOnce({
+      user: { id: 'viewer-2', email: 'viewer@cakapp.test' },
+      session: { id: 'sess-v' },
+    });
+    mockSql.mockImplementationOnce(async () => [{
+      id: 'm-invite-1',
+      user_id: 'owner-1',
+      workspace_id: null,
+      title: 'Design Review',
+      started_at: 1_700_000_000_000,
+      ended_at: null,
+      attendees: [],
+      language: 'id',
+      app: 'zoom',
+      state: 'done',
+      share_token: null,
+      share_mode: 'private',
+      audio_url: null,
+      audio_mime: null,
+    }]).mockImplementationOnce(async () => [{ role: 'viewer' }]);
+
+    const forbiddenInvite = await invitesPost(
+      makeAuthReq('https://cakapp.test/api/meetings/m-invite-1/invites', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'other@cakapp.test', role: 'viewer' }),
+      }),
+      { params: Promise.resolve({ id: 'm-invite-1' }) },
+    );
+    expect(forbiddenInvite.status).toBe(403);
   });
 });

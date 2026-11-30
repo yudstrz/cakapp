@@ -1,18 +1,20 @@
 import { usePopoverPresence } from '../motion'
 import { retryToast, toasts } from './TrashToast'
-import { Copy, Check, CircleAlert, FileDown, ShareTray } from './Icons'
+import { Copy, Check, CircleAlert, ExternalLink, FileDown, ShareTray } from './Icons'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../../shared/i18n'
 import { command, onMac } from '../keys'
 import { flushOpenNotes } from '../noteAutosave'
 import { shareTarget } from '../../../shared/exportNotes'
 import type { NoteStatus } from '../../../shared/types'
+import { ShareOnlineModal } from './ShareOnlineModal'
 
 type Feedback = { text: string; kind: 'copied' | 'saved' | 'notice' | 'error' }
 
 /** Copy choices stay beside the meeting controls. Saving before use protects the latest edits. */
 export function ShareMenu({ id, shown, status, hasEnhanced, beforeUse }: { id: string; shown: 'mine' | 'enhanced'; status: NoteStatus; hasEnhanced: boolean; beforeUse: () => Promise<boolean> }) {
   const [open, setOpen] = useState<false | 'pointer' | 'keyboard'>(false)
+  const [onlineOpen, setOnlineOpen] = useState(false)
   const presence = usePopoverPresence(open)
   const [said, setSaid] = useState<Feedback>()
   const root = useRef<HTMLDivElement>(null)
@@ -27,7 +29,7 @@ export function ShareMenu({ id, shown, status, hasEnhanced, beforeUse }: { id: s
     timer.current = setTimeout(() => setSaid(undefined), 2000)
   }, [])
   // a message belongs to the note it was said in
-  useEffect(() => { setSaid(undefined); setOpen(false); return () => clearTimeout(timer.current) }, [id])
+  useEffect(() => { setSaid(undefined); setOpen(false); setOnlineOpen(false); return () => clearTimeout(timer.current) }, [id])
 
   const { side, writing, fellBack } = target
   const copy = useCallback(async (what: 'notes' | 'transcript', selected = shown) => {
@@ -106,12 +108,17 @@ export function ShareMenu({ id, shown, status, hasEnhanced, beforeUse }: { id: s
           {said.text}
         </>}
       </span>
+      <button type="button" data-testid="share-online-button" title={t('Share link')}
+        onClick={() => { setOpen(false); setOnlineOpen(true) }} className="ghost-btn">
+        <ExternalLink size={14} aria-hidden="true" />{t('Share link')}
+      </button>
       <button ref={button} data-testid="share-button" data-state={copied ? 'copied' : 'idle'} aria-haspopup="menu" aria-expanded={!!open} title={t('Share')}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen('keyboard') } }}
         onClick={(e) => setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard')} className="ghost-btn">
         {/* the status under the button confirms a copy; the button itself stays put */}
         <ShareTray size={14} aria-hidden="true" />{t('Share')}
       </button>
+      {onlineOpen && <ShareOnlineModal id={id} beforeUse={beforeUse} onClose={() => setOnlineOpen(false)} />}
       {presence.value && (
         <div data-testid="share-menu" {...presence.props} role="menu" aria-label={t('Share')} onKeyDown={onMenuKey}
           className="menu-entry absolute end-0 top-full z-30 mt-2 w-60 rounded-xl border border-line bg-float p-1.5 text-ink shadow-[var(--shadow)]">

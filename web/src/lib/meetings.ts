@@ -4,6 +4,13 @@ export { MAX_AUDIO_UPLOAD_CHUNK_BYTES, MAX_CLOUD_AUDIO_BYTES } from './audio-upl
 
 export type ShareMode = 'private' | 'workspace' | 'public';
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
+export type MeetingInviteRole = 'viewer' | 'editor';
+
+export interface MeetingInviteRow {
+  email: string;
+  role: MeetingInviteRole;
+  created_at?: string | null;
+}
 
 let schemaReadyPromise: Promise<void> | null = null;
 
@@ -103,6 +110,19 @@ export async function ensurePortalSchema(sql: NeonQueryFunction<false, false>): 
           PRIMARY KEY (meeting_id, chunk_index)
         )
       `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS meeting_invites (
+          meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+          email TEXT NOT NULL,
+          user_id TEXT,
+          role TEXT NOT NULL DEFAULT 'viewer',
+          invited_by TEXT,
+          created_at TIMESTAMPTZ DEFAULT now(),
+          PRIMARY KEY (meeting_id, email)
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_meeting_invites_email ON meeting_invites(lower(email))`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_meeting_invites_user ON meeting_invites(user_id)`;
       await ensurePortalRls(sql);
     })().catch((err) => {
       schemaReadyPromise = null;
@@ -157,7 +177,7 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
 
       GRANT USAGE ON SCHEMA public TO cakapp_tenant;
       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-        profiles, folders, meetings, transcripts, notes, workspaces, workspace_members, meeting_audio_chunks
+        profiles, folders, meetings, transcripts, notes, workspaces, workspace_members, meeting_audio_chunks, meeting_invites
         TO cakapp_tenant;
       GRANT USAGE, SELECT ON SEQUENCE transcripts_id_seq TO cakapp_tenant;
 
@@ -180,9 +200,31 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
           )
         END;
       $f$;
+      CREATE OR REPLACE FUNCTION cakapp_meeting_invite_role(m_id TEXT) RETURNS TEXT
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f$
+        SELECT CASE
+          WHEN m_id IS NULL OR (cakapp_current_uid() IS NULL AND cakapp_current_email() IS NULL) THEN NULL
+          ELSE (
+            SELECT mi.role FROM meeting_invites mi
+            WHERE mi.meeting_id = m_id
+              AND (
+                (cakapp_current_uid() IS NOT NULL AND mi.user_id = cakapp_current_uid())
+                OR (cakapp_current_email() IS NOT NULL AND lower(mi.email) = cakapp_current_email())
+              )
+            LIMIT 1
+          )
+        END;
+      $f$;
+      CREATE OR REPLACE FUNCTION cakapp_is_meeting_owner(m_id TEXT) RETURNS BOOLEAN
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f$
+        SELECT CASE
+          WHEN m_id IS NULL OR cakapp_current_uid() IS NULL THEN FALSE
+          ELSE EXISTS (SELECT 1 FROM meetings m WHERE m.id = m_id AND m.user_id = cakapp_current_uid())
+        END;
+      $f$;
 
       FOR tbl IN SELECT unnest(ARRAY[
-        'profiles', 'folders', 'meetings', 'transcripts', 'notes', 'workspaces', 'workspace_members', 'meeting_audio_chunks'
+        'profiles', 'folders', 'meetings', 'transcripts', 'notes', 'workspaces', 'workspace_members', 'meeting_audio_chunks', 'meeting_invites'
       ]) LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
@@ -215,11 +257,22 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
         USING (cakapp_ws_role(workspace_id) = 'owner')
         WITH CHECK (cakapp_ws_role(workspace_id) = 'owner');
 
+      CREATE POLICY meeting_invites_select ON meeting_invites FOR SELECT
+        USING (
+          cakapp_is_meeting_owner(meeting_id)
+          OR (cakapp_current_uid() IS NOT NULL AND user_id = cakapp_current_uid())
+          OR (cakapp_current_email() IS NOT NULL AND lower(email) = cakapp_current_email())
+        );
+      CREATE POLICY meeting_invites_write ON meeting_invites FOR ALL
+        USING (cakapp_is_meeting_owner(meeting_id))
+        WITH CHECK (cakapp_is_meeting_owner(meeting_id));
+
       CREATE POLICY meetings_select ON meetings FOR SELECT
         USING (
           user_id = cakapp_current_uid()
           OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IS NOT NULL)
           OR (share_mode = 'public' AND share_token IS NOT NULL AND share_token = NULLIF(current_setting('app.share_token', true), ''))
+          OR cakapp_meeting_invite_role(id) IS NOT NULL
         );
       CREATE POLICY meetings_insert ON meetings FOR INSERT
         WITH CHECK (user_id = cakapp_current_uid());
@@ -227,10 +280,12 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
         USING (
           user_id = cakapp_current_uid()
           OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IN ('owner', 'editor'))
+          OR cakapp_meeting_invite_role(id) = 'editor'
         )
         WITH CHECK (
           user_id = cakapp_current_uid()
           OR (COALESCE(share_mode, 'private') = 'workspace' AND cakapp_ws_role(workspace_id) IN ('owner', 'editor'))
+          OR cakapp_meeting_invite_role(id) = 'editor'
         );
       CREATE POLICY meetings_delete ON meetings FOR DELETE
         USING (user_id = cakapp_current_uid());
@@ -240,11 +295,19 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
       CREATE POLICY transcripts_write ON transcripts FOR ALL
         USING (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ))
         WITH CHECK (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ));
 
       CREATE POLICY notes_select ON notes FOR SELECT
@@ -252,11 +315,19 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
       CREATE POLICY notes_write ON notes FOR ALL
         USING (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ))
         WITH CHECK (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ));
 
       CREATE POLICY audio_select ON meeting_audio_chunks FOR SELECT
@@ -264,11 +335,19 @@ async function ensurePortalRls(sql: NeonQueryFunction<false, false>): Promise<vo
       CREATE POLICY audio_write ON meeting_audio_chunks FOR ALL
         USING (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ))
         WITH CHECK (EXISTS (
           SELECT 1 FROM meetings m WHERE m.id = meeting_id
-            AND (m.user_id = cakapp_current_uid() OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor')))
+            AND (
+              m.user_id = cakapp_current_uid()
+              OR (COALESCE(m.share_mode, 'private') = 'workspace' AND cakapp_ws_role(m.workspace_id) IN ('owner', 'editor'))
+              OR cakapp_meeting_invite_role(m.id) = 'editor'
+            )
         ));
 
       IF to_regclass('public.sessions') IS NOT NULL THEN
@@ -336,8 +415,10 @@ export async function getMeetingAccess(
     return { meeting, role: 'owner' };
   }
 
+  let grantedRole: WorkspaceRole | null = null;
+  const cleanEmail = (userEmail || '').trim().toLowerCase();
+
   if (meeting.share_mode === 'workspace' && meeting.workspace_id) {
-    const cleanEmail = (userEmail || '').trim().toLowerCase();
     const [memberRows] = await runWithRls<[Array<{ role?: string }>]>(sql, rlsCtx, () => [
       sql`
         SELECT role FROM workspace_members
@@ -349,20 +430,37 @@ export async function getMeetingAccess(
 
     const rawRole = memberRows[0]?.role;
     if (rawRole === 'owner' || rawRole === 'editor' || rawRole === 'viewer') {
-      return { meeting, role: rawRole };
-    }
-
-    const [wsOwnerRows] = await runWithRls<[Array<{ id: string }>]>(sql, rlsCtx, () => [
-      sql`
-        SELECT id FROM workspaces WHERE id = ${meeting.workspace_id} AND owner_id = ${userId} LIMIT 1
-      ` as unknown as ReturnType<NeonQueryFunction<false, false>>,
-    ]);
-    if (wsOwnerRows.length > 0) {
-      return { meeting, role: 'owner' };
+      grantedRole = rawRole;
+    } else {
+      const [wsOwnerRows] = await runWithRls<[Array<{ id: string }>]>(sql, rlsCtx, () => [
+        sql`
+          SELECT id FROM workspaces WHERE id = ${meeting.workspace_id} AND owner_id = ${userId} LIMIT 1
+        ` as unknown as ReturnType<NeonQueryFunction<false, false>>,
+      ]);
+      if (wsOwnerRows.length > 0) {
+        grantedRole = 'owner';
+      }
     }
   }
 
-  return null;
+  if (grantedRole !== 'owner' && grantedRole !== 'editor') {
+    const [inviteRows] = await runWithRls<[Array<{ role?: string }>]>(sql, rlsCtx, () => [
+      sql`
+        SELECT role FROM meeting_invites
+        WHERE meeting_id = ${meetingId}
+          AND (user_id = ${userId} OR (${cleanEmail} <> '' AND lower(email) = ${cleanEmail}))
+        LIMIT 1
+      ` as unknown as ReturnType<NeonQueryFunction<false, false>>,
+    ]);
+    const inviteRole = inviteRows[0]?.role;
+    if (inviteRole === 'editor') {
+      grantedRole = 'editor';
+    } else if (inviteRole === 'viewer' && !grantedRole) {
+      grantedRole = 'viewer';
+    }
+  }
+
+  return grantedRole ? { meeting, role: grantedRole } : null;
 }
 
 export async function getPublicSharedMeeting(

@@ -13,6 +13,73 @@ const ShareSchema = z.object({
   rotateToken: z.boolean().optional().default(false),
 });
 
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const authUser = await requireAuth(req);
+    const { id } = await context.params;
+    if (!id || id === 'showcase-demo') {
+      throw new AiProxyError('INVALID_INPUT', 'Rapat demo tidak memiliki pengaturan berbagi.', 400);
+    }
+
+    const sql = getDb();
+    if (!sql) {
+      throw new AiProxyError('PROVIDER_ERROR', 'Database cloud belum dikonfigurasi.', 503);
+    }
+
+    const access = await getMeetingAccess(sql, id, authUser.userId, authUser.email);
+    if (!access) {
+      throw new AiProxyError('UNAUTHORIZED', 'Rapat tidak ditemukan atau akses ditolak.', 403);
+    }
+    if (access.role !== 'owner') {
+      throw new AiProxyError('UNAUTHORIZED', 'Hanya pemilik (Owner) yang dapat melihat pengaturan berbagi.', 403);
+    }
+
+    const rlsCtx = { userId: authUser.userId, email: authUser.email };
+    const cleanEmail = (authUser.email || '').trim().toLowerCase();
+    const [workspaces, invites] = await runWithRls<
+      [
+        Array<{ id: string; name: string }>,
+        Array<{ email: string; role: string; created_at: string | null }>,
+      ]
+    >(sql, rlsCtx, () => [
+      sql`
+        SELECT DISTINCT w.id, w.name
+        FROM workspaces w
+        LEFT JOIN workspace_members m ON m.workspace_id = w.id
+        WHERE w.owner_id = ${authUser.userId}
+           OR m.user_id = ${authUser.userId}
+           OR (${cleanEmail} <> '' AND lower(m.email) = ${cleanEmail})
+        ORDER BY w.name ASC
+      ` as unknown as ReturnType<typeof sql>,
+      sql`
+        SELECT email, role, created_at
+        FROM meeting_invites
+        WHERE meeting_id = ${id}
+        ORDER BY created_at DESC
+      ` as unknown as ReturnType<typeof sql>,
+    ]);
+
+    const { share_mode: shareMode, share_token: shareToken, workspace_id: workspaceId } = access.meeting;
+    return NextResponse.json(
+      {
+        ok: true,
+        shareMode,
+        workspaceId,
+        shareToken: shareMode === 'public' ? shareToken : null,
+        sharePath: shareMode === 'public' && shareToken ? `/share/${shareToken}` : null,
+        workspaces,
+        invites,
+      },
+      { status: 200, headers: getSecurityHeaders(req) },
+    );
+  } catch (err) {
+    return errorJsonResponse(err, req);
+  }
+}
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },

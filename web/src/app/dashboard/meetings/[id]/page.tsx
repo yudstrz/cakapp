@@ -71,7 +71,7 @@ export default async function MeetingDetailPage({
     transcriptRows = SHOWCASE_MEETING.transcripts;
   } else {
     if (!user) {
-      redirect('/login');
+      redirect(`/login?next=${encodeURIComponent(`/dashboard/meetings/${id}`)}`);
     }
 
     const sql = getDb();

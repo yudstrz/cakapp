@@ -22,6 +22,13 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...actual, writeFile: vi.fn(actual.writeFile), rename: vi.fn(actual.rename), rm: vi.fn(actual.rm) }
 })
 
+const authState = { headers: {} as Record<string, string> }
+vi.mock('../src/main/cloudAi', () => ({
+  buildDesktopAuthHeaders: async () => authState.headers,
+}))
+vi.mock('../src/main/aiKeyStore', () => ({
+  getAiApiBaseUrl: () => 'https://cakapp.test',
+}))
 import type { Segment } from '../src/shared/types'
 import { hookShare } from '../src/main/share'
 
@@ -182,5 +189,66 @@ describe('share:save', () => {
     expect(await call('share:save', 'nope', 'mine')).toBe('failed')
     expect(await call('share:save', 7, 'mine')).toBe('failed')
     expect(writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('share online & invites', () => {
+  const originalFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    authState.headers = {}
+  })
+
+  it('requires sign-in before syncing or fetching online share settings', async () => {
+    authState.headers = {}
+    const syncMeeting = vi.fn(async () => true)
+    hookShare({ store: store as never, includeRecordingCredit: () => includeCredit, window: () => undefined, syncMeeting })
+    const res = await handlers.get('share:get-online')!({}, 'm')
+    expect(res).toEqual({ ok: false, reason: 'unauthenticated' })
+    expect(syncMeeting).not.toHaveBeenCalled()
+  })
+
+  it('syncs the meeting first and returns online share state and invite updates', async () => {
+    authState.headers = { Authorization: 'Bearer abcdef0123456789abcdef0123456789' }
+    const syncMeeting = vi.fn(async () => true)
+    hookShare({ store: store as never, includeRecordingCredit: () => includeCredit, window: () => undefined, syncMeeting })
+
+    globalThis.fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
+      const target = String(url)
+      if (target.endsWith('/api/meetings/m/share') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          shareMode: 'public',
+          workspaceId: null,
+          shareToken: 'tok-1',
+          sharePath: '/share/tok-1',
+          workspaces: [{ id: 'ws-1', name: 'Core' }],
+          invites: [{ email: 'a@b.com', role: 'viewer' }],
+        }), { status: 200 })
+      }
+      if (target.endsWith('/api/meetings/m/invites') && init?.method === 'POST') {
+        return new Response(JSON.stringify({
+          ok: true,
+          emailSent: false,
+          meetingUrl: 'https://cakapp.test/dashboard/meetings/m',
+          invites: [{ email: 'a@b.com', role: 'viewer' }, { email: 'c@d.com', role: 'editor' }],
+        }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ ok: true, invites: [{ email: 'a@b.com', role: 'viewer' }] }), { status: 200 })
+    }) as typeof fetch
+
+    const stateRes = await handlers.get('share:get-online')!({}, 'm') as { ok: boolean; shareUrl?: string; invites?: unknown[] }
+    expect(syncMeeting).toHaveBeenCalledWith('m')
+    expect(stateRes.ok).toBe(true)
+    expect(stateRes.shareUrl).toBe('https://cakapp.test/share/tok-1')
+    expect(stateRes.invites).toHaveLength(1)
+
+    const inviteRes = await handlers.get('share:invite-email')!({}, 'm', 'c@d.com', 'editor') as { ok: boolean; invites?: unknown[] }
+    expect(inviteRes.ok).toBe(true)
+    expect(inviteRes.invites).toHaveLength(2)
+
+    const removeRes = await handlers.get('share:remove-invite')!({}, 'm', 'c@d.com') as { ok: boolean; invites?: unknown[] }
+    expect(removeRes.ok).toBe(true)
+    expect(removeRes.invites).toHaveLength(1)
   })
 })

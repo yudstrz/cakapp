@@ -17,6 +17,9 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [handoffDone, setHandoffDone] = useState(false);
 
+  const rawNext = rawSearch ? new URLSearchParams(rawSearch).get('next') : null;
+  const nextPath = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/dashboard';
+
   useEffect(() => {
     const search = window.location.search;
     setRawSearch(search);
@@ -76,7 +79,7 @@ export default function LoginPage() {
         window.dispatchEvent(new Event('cakapp:electron-handoff'));
         return;
       }
-      router.push('/dashboard');
+      router.push(nextPath);
       router.refresh();
     } catch {
       setError('Terjadi kendala jaringan. Coba lagi dalam beberapa saat.');
@@ -91,7 +94,7 @@ export default function LoginPage() {
     try {
       const res = await authClient.signIn.social({
         provider: 'google',
-        callbackURL: '/dashboard',
+        callbackURL: nextPath,
         ...(isElectronFlow ? { fetchOptions: { query: electronQuery } } : {}),
       });
       if (res?.error) {

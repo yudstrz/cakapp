@@ -139,12 +139,14 @@ export class SyncEngine {
 
   private async syncOneMeeting(meeting: ReturnType<Store['meeting']>, transport: NonNullable<RemoteTransport>): Promise<boolean> {
     if (!meeting) return false
-    if (meeting.userId && meeting.userId !== this.getUserId()) return false
+    const activeUser = this.getUserId()
+    if (meeting.userId && meeting.userId !== activeUser) return false
+    const ownerMeeting = meeting.userId || !activeUser ? meeting : { ...meeting, userId: activeUser }
     const segments = this.store.segments(meeting.id)
     const notes = this.store.notes(meeting.id)
 
     if (transport.mode === 'neon') {
-      const ok = await neon.syncMeetingToNeon(meeting, segments, notes)
+      const ok = await neon.syncMeetingToNeon(ownerMeeting, segments, notes)
       if (!ok) return false
       if (this.resolveAudio) {
         const audio = await Promise.resolve(this.resolveAudio(meeting.id)).catch(() => null)

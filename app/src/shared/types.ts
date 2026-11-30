@@ -32,6 +32,25 @@ export type FolderMeetingChoice = Pick<Meeting, 'id' | 'title' | 'startedAt'> & 
 export type MeetingCard = StoredMeetingCard & { paused?: true }
 
 /** What the window sees of the app: window.yogurt (the preload bridge, contextIsolation on) */
+export type OnlineShareMode = 'private' | 'workspace' | 'public'
+export type OnlineShareInvite = { email: string; role: 'viewer' | 'editor'; created_at?: string | null }
+export type OnlineShareWorkspace = { id: string; name: string }
+export type OnlineShareState =
+  | {
+      ok: true
+      shareMode: OnlineShareMode
+      workspaceId: string | null
+      shareToken: string | null
+      shareUrl: string | null
+      meetingUrl: string
+      workspaces: OnlineShareWorkspace[]
+      invites: OnlineShareInvite[]
+    }
+  | { ok: false; reason: 'unauthenticated' | 'sync_failed' | 'error'; message?: string }
+export type OnlineInviteActionResult =
+  | { ok: true; invites: OnlineShareInvite[]; emailSent?: boolean; meetingUrl: string }
+  | { ok: false; reason: 'unauthenticated' | 'error'; message?: string }
+
 export type CakappApi = {
   reportRendererError(report: RendererError): void
   platform: NodeJS.Platform
@@ -230,6 +249,14 @@ export type CakappApi = {
     copy(meetingId: string, what: 'notes' | 'transcript', side: 'mine' | 'enhanced'): Promise<'copied' | 'nothing' | 'failed'>
     /** asks where to save a Markdown file, then writes it */
     save(meetingId: string, side: 'mine' | 'enhanced'): Promise<'saved' | 'cancelled' | 'failed'>
+    /** syncs the meeting and fetches its cloud share settings, workspaces, and email invites */
+    getOnline(meetingId: string): Promise<OnlineShareState>
+    /** updates private, workspace, or public link access on the cloud portal */
+    setOnline(meetingId: string, opts: { shareMode: OnlineShareMode; workspaceId?: string | null; rotateToken?: boolean }): Promise<OnlineShareState>
+    /** invites or updates one recipient by email for this meeting */
+    inviteEmail(meetingId: string, email: string, role: 'viewer' | 'editor'): Promise<OnlineInviteActionResult>
+    /** removes an email invite for this meeting */
+    removeInvite(meetingId: string, email: string): Promise<OnlineInviteActionResult>
   }
   /** every meeting in one file and back (Settings): import adds the ones that are not here, never changes one that is */
   /** AI apps on this Mac reading meetings through MCP (Settings) */

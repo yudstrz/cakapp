@@ -42,15 +42,23 @@ export default async function DashboardPage() {
         () => [
           sql`
             SELECT DISTINCT m.id, m.user_id, m.title, m.started_at, m.ended_at, m.language, m.app,
-              CASE WHEN m.user_id = ${user.id} THEN 'owner' ELSE COALESCE(wm.role, 'viewer') END AS role,
+              CASE
+                WHEN m.user_id = ${user.id} THEN 'owner'
+                WHEN mi.role = 'editor' OR wm.role IN ('owner', 'editor') THEN 'editor'
+                ELSE COALESCE(mi.role, wm.role, 'viewer')
+              END AS role,
               LEFT(COALESCE(n.enhanced, n.mine, ''), 220) AS excerpt
             FROM meetings m
             LEFT JOIN notes n ON n.meeting_id = m.id
             LEFT JOIN workspace_members wm
               ON wm.workspace_id = m.workspace_id
              AND (wm.user_id = ${user.id} OR (${email} <> '' AND lower(wm.email) = ${email}))
+            LEFT JOIN meeting_invites mi
+              ON mi.meeting_id = m.id
+             AND (mi.user_id = ${user.id} OR (${email} <> '' AND lower(mi.email) = ${email}))
             WHERE m.user_id = ${user.id}
                OR (COALESCE(m.share_mode, 'private') = 'workspace' AND wm.workspace_id IS NOT NULL)
+               OR mi.meeting_id IS NOT NULL
             ORDER BY m.started_at DESC
             LIMIT 30
           ` as unknown as ReturnType<typeof sql>,

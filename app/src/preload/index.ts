@@ -174,6 +174,10 @@ const api: CakappApi = {
     appLink: (x, y) => ipcRenderer.invoke('share:app-link', x, y),
     copy: (id, what, side) => ipcRenderer.invoke('share:copy', id, what, side),
     save: (id, side) => ipcRenderer.invoke('share:save', id, side),
+    getOnline: (id) => ipcRenderer.invoke('share:get-online', id),
+    setOnline: (id, opts) => ipcRenderer.invoke('share:set-online', id, opts),
+    inviteEmail: (id, email, role) => ipcRenderer.invoke('share:invite-email', id, email, role),
+    removeInvite: (id, email) => ipcRenderer.invoke('share:remove-invite', id, email),
   },
   audioUpload,
   audio: {
