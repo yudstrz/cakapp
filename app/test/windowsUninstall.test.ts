@@ -60,3 +60,13 @@ describe('Windows uninstall modes (Keep Data vs Full Purge)', () => {
     expect(purge?.args).toEqual(['/S', '/PURGEDATA'])
   })
 })
+
+describe('Windows install icon cache & shortcut refresh', () => {
+  it('cleans legacy Yogurt shortcuts, clears Search AppIconCache, and notifies Shell', () => {
+    const body = script().match(/!macro customInstall\b([\s\S]*?)!macroend/)?.[1] ?? ''
+    expect(body).toContain('Delete "$SMPROGRAMS\\Yogurt.lnk"')
+    expect(body).toContain('CreateShortCut "$SMPROGRAMS\\Cakapp.lnk" "$INSTDIR\\Cakapp.exe"')
+    expect(body).toContain('AppIconCache\\$1\\com_cakapp_app*')
+    expect(body).toContain('SHChangeNotify')
+  })
+})

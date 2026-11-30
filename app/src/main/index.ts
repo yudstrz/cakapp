@@ -97,6 +97,7 @@ import { SyncEngine } from './syncEngine'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, trackFile, type AudioExt } from './audio'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, isPreviewBuild, updatesOn } from './updates'
+import { cachedGpuProbe, clearStaleCachesOnUpdate } from './startupCache'
 import type { NoteSaveResult, StartResult } from '../shared/types'
 
 // the transcript's player streams each meeting's audio from here; seeking needs stream support (before ready)
@@ -129,6 +130,7 @@ const singleInstance = !x11 && app.requestSingleInstanceLock()
 if (x11) { stripAppImageEnv(); app.relaunch(x11); app.exit(0) }
 // One Cakapp at a time: a second launch focuses the existing window and exits immediately before creating Tray/DB locks
 else if (!singleInstance) app.exit(0)
+if (singleInstance && !isFake()) clearStaleCachesOnUpdate(userDataDir(), app.getVersion())
 let win: BrowserWindow | undefined
 let allowQuit = false
 let appBooted = false
@@ -211,8 +213,21 @@ function createWindow() {
     e.preventDefault()
     openExternally(url)
   })
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  const loadRenderer = () => {
+    if (!win || win.isDestroyed()) return
+    if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+    else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+  let reloadAttempts = 0
+  win.webContents.on('did-fail-load', (_e, code, desc) => {
+    console.warn('renderer did-fail-load', code, desc)
+    if (reloadAttempts++ < 2) setTimeout(loadRenderer, 300)
+  })
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('renderer process gone', details.reason, details.exitCode)
+    if (details.reason !== 'clean-exit' && reloadAttempts++ < 2) setTimeout(loadRenderer, 300)
+  })
+  loadRenderer()
   const visibilityChanged = () => { updateWidgetVisibility(); updateMainMenu() }
   win.on('focus', visibilityChanged)
   win.on('blur', visibilityChanged)
@@ -242,7 +257,18 @@ function createSetup(): SetupController {
       save: (skipped) => { updateSettings(join(userDataDir(), 'settings.json'), { localAiSkipped: skipped }) },
     },
     // Windows and Linux: the notes engine checks the graphics first (a Mac shares its memory with them, no check)
-    getHardware: isFake() ? () => fakeHardware(platform) : async () => toHardware(await readSysInfo(userDataDir()), process.platform === 'darwin' ? undefined : await probeGpu()),
+    getHardware: isFake() ? () => fakeHardware(platform) : async () => {
+      const sys = await readSysInfo(userDataDir())
+      const gpu = process.platform === 'darwin'
+        ? undefined
+        : await cachedGpuProbe(
+            join(userDataDir(), 'gpu-probe.json'),
+            app.getVersion(),
+            `${sys.cpuModel}:${sys.totalRamBytes}`,
+            probeGpu,
+          )
+      return toHardware(sys, gpu)
+    },
     // the one in this build: new models come with app updates
     getCatalog: async () => loadCatalog({ bundled: bundledCatalog, licenses }),
     download: isFake() ? fakeDownloadDeps({ stepMs: Number(process.env.YOGURT_FAKE_STEP_MS ?? 5), notesMs: Number(process.env.YOGURT_FAKE_NOTES_MODEL_MS ?? 0), notesFailOnce: process.env.YOGURT_FAKE_NOTES_MODEL_FAIL_ONCE === '1' }) : realDeps,

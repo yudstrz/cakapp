@@ -151,6 +151,7 @@
 @supports (-webkit-app-region: drag) { .mac-launch[data-active] { -webkit-app-region: drag; } }
 .mac-launch-mark { translate:0 -1vh; }
 .mac-launch[data-active] + .app-shell { visibility:hidden;opacity:0; }
+html.main-window[data-chrome=overlay] #root:empty { background:var(--bg); }
 @media (prefers-reduced-transparency:reduce) {
   .mac-launch,html.main-window:not([data-chrome=overlay]) #root:empty { background:var(--bg); }
 }

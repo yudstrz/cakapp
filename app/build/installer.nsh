@@ -8,6 +8,40 @@
 !include LogicLib.nsh
 !include FileFunc.nsh
 
+!macro customInstall
+  ; Remove legacy Yogurt shortcuts and refresh stale Windows Search AppIconCache for com.cakapp.app.
+  SetShellVarContext current
+  Delete "$SMPROGRAMS\Yogurt.lnk"
+  Delete "$DESKTOP\Yogurt.lnk"
+  SetShellVarContext all
+  Delete "$SMPROGRAMS\Yogurt.lnk"
+  Delete "$DESKTOP\Yogurt.lnk"
+  ; If an older per-machine Cakapp shortcut exists in ProgramData, keep its icon bound to the newly installed exe.
+  ${If} ${FileExists} "$SMPROGRAMS\Cakapp.lnk"
+    CreateShortCut "$SMPROGRAMS\Cakapp.lnk" "$INSTDIR\Cakapp.exe" "" "$INSTDIR\Cakapp.exe" 0
+  ${EndIf}
+  SetShellVarContext current
+  ${If} ${FileExists} "$SMPROGRAMS\Cakapp.lnk"
+    CreateShortCut "$SMPROGRAMS\Cakapp.lnk" "$INSTDIR\Cakapp.exe" "" "$INSTDIR\Cakapp.exe" 0
+  ${EndIf}
+
+  FindFirst $0 $1 "$LOCALAPPDATA\Packages\Microsoft.Windows.Search_cw5n1h2txyewy\LocalState\AppIconCache\*"
+  _cakapp_icon_loop:
+    StrCmp $1 "" _cakapp_icon_done
+    StrCmp $1 "." _cakapp_icon_next
+    StrCmp $1 ".." _cakapp_icon_next
+    Delete "$LOCALAPPDATA\Packages\Microsoft.Windows.Search_cw5n1h2txyewy\LocalState\AppIconCache\$1\com_cakapp_app*"
+    Delete "$LOCALAPPDATA\Packages\Microsoft.Windows.Search_cw5n1h2txyewy\LocalState\AppIconCache\$1\*cakapp*"
+  _cakapp_icon_next:
+    FindNext $0 $1
+    Goto _cakapp_icon_loop
+  _cakapp_icon_done:
+  FindClose $0
+
+  ; Ask Windows Explorer and Windows Search to re-read icons immediately (SHCNE_ASSOCCHANGED).
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x0000, p 0, p 0)'
+!macroend
+
 !macro customUnInstallCheck
   ${If} ${Errors}
     DetailPrint `The old version's uninstaller did not start; installing over it.`

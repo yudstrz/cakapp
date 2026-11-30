@@ -22,7 +22,16 @@ installRendererErrors()
 if (Which === App) { installFocusNavigation(document); installScrollActivity(document); installNoteLifecycle() }
 // everything re-renders in a newly picked language, in every window at once
 function Page() { useLanguage(); return <Which /> }
-const render = () => createRoot(document.getElementById('root')!).render(<StrictMode><RendererGuard><RendererFailureTest><Page /></RendererFailureTest></RendererGuard></StrictMode>)
+let mounted = false
+const render = () => {
+  if (mounted) return
+  mounted = true
+  createRoot(document.getElementById('root')!).render(<StrictMode><RendererGuard><RendererFailureTest><Page /></RendererFailureTest></RendererGuard></StrictMode>)
+}
 window.cakapp.settings.onLanguage(applyLanguage)
-// the interface language first, so no window flashes English (or the wrong direction)
-window.cakapp.settings.get().then((s) => applyLanguage(s.locale), () => {}).finally(render)
+// Apply the saved language before first mount when ready quickly, without letting a slow IPC leave #root blank.
+const mountTimer = setTimeout(render, 400)
+window.cakapp.settings.get().then((s) => applyLanguage(s.locale), () => {}).finally(() => {
+  clearTimeout(mountTimer)
+  render()
+})
