@@ -39,8 +39,8 @@ async function sign(opts) {
     ...opts,
     optionsForFile: (file) => {
       const localSign =
-        (process.env.Cakapp_SIGN_ID === 'Cakapp Local' && process.env.Cakapp_NOTARIZE === '0') ||
-        (process.env.YOGURT_SIGN_ID === 'Yogurt Local' && process.env.YOGURT_NOTARIZE === '0')
+        (process.env.CAKAPP_SIGN_ID === 'Cakapp Local' && process.env.CAKAPP_NOTARIZE === '0') ||
+        (process.env.CAKAPP_SIGN_ID === 'Yogurt Local' && process.env.CAKAPP_NOTARIZE === '0')
       const base = { ...(forFile ? forFile(file) : {}),
         ...(localSign ? { timestamp: 'none' } : {}),
       }

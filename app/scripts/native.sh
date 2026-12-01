@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the Mac helpers (Apple Silicon) into resources/bin: yogurt-mac (calendar, mic apps, names from calls),
-# yogurt-audio (recording), yogurt-mcp (AI apps reading meetings) and whisper-server (speech to text, built from a pinned whisper.cpp).
+# Builds the Mac helpers (Apple Silicon) into resources/bin: cakapp-mac (calendar, mic apps, names from calls),
+# cakapp-audio (recording), cakapp-mcp (AI apps reading meetings) and whisper-server (speech to text, built from a pinned whisper.cpp).
 # Skipped off a Mac, or when a helper is newer than its source.
 set -e
 [ "$(uname)" = "Darwin" ] || exit 0
@@ -12,7 +12,7 @@ for srcName in cakapp-mac cakapp-audio cakapp-mcp; do
   plist=native/$srcName/Info.plist
   out=resources/bin/$outName
   if [ -f "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$plist" ]; then continue; fi
-  # the plist is embedded so the system's Calendar, Microphone and audio recording prompts have Yogurt's words.
+  # the plist is embedded so the system's Calendar, Microphone and audio recording prompts have Cakapp's words.
   # 14.4: Core Audio process taps arrived in 14.2, their permission prompt in 14.4
   xcrun swiftc -O -target arm64-apple-macos14.4 "$src" -o "$out" -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$plist"
   echo "built $out"

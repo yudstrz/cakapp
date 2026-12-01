@@ -40,8 +40,8 @@ export function AboutCakapp() {
   }
 
   const message = error === 'copy' ? t("Cakapp couldn't copy.") : error === 'share' ? t("Cakapp couldn't open the share menu.") : ''
-  return <section aria-labelledby="about-yogurt">
-    <h2 id="about-yogurt" className="settings-section-heading">{t('About Cakapp')}</h2>
+  return <section aria-labelledby="about-cakapp">
+    <h2 id="about-cakapp" className="settings-section-heading">{t('About Cakapp')}</h2>
     <div className="settings-group settings-backup">
       <p className="settings-label grid">
         <span className={`col-start-1 row-start-1 ${error ? 'invisible' : ''}`}>{t('Like Cakapp? Sharing it or starring it on GitHub helps us keep building it.')}</span>
@@ -66,4 +66,3 @@ export function AboutCakapp() {
   </section>
 }
 
-export const AboutYogurt = AboutCakapp

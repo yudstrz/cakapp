@@ -28,9 +28,9 @@ test('TC-5.4 Enterprise E2E: Zoom call -> dual-track recording -> transcript -> 
     args: [main],
     env: {
       ...cleanEnv,
-      YOGURT_FAKE: '1',
-      YOGURT_USER_DATA: userData,
-      YOGURT_EXPORT_PATH: exportFile,
+      CAKAPP_FAKE: '1',
+      CAKAPP_USER_DATA: userData,
+      CAKAPP_EXPORT_PATH: exportFile,
     },
   })
 

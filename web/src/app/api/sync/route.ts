@@ -35,7 +35,7 @@ const SyncBodySchema = z.discriminatedUnion('kind', [
       attendees: z.array(AttendeeSchema).max(200).optional().default([]),
       state: z.enum(['prepared', 'recording', 'stopped', 'done']).default('done'),
       language: z.string().max(32).nullable().optional(),
-      updatedAt: z.number().int().min(0).optional(),
+      updatedAt: z.number().min(0).transform(Math.round).optional(),
     }),
     segments: z.array(SegmentSchema).max(10_000).optional().default([]),
     notes: z

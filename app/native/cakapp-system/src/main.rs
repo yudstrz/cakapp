@@ -1,10 +1,10 @@
-//! yogurt-system: the call-detection subcommands of yogurt-mac (app/native/yogurt-mac/main.swift) for Windows and
+//! cakapp-system: the call-detection subcommands of cakapp-mac (app/native/cakapp-mac/main.swift) for Windows and
 //! Linux, with the same arguments and the same JSON on stdout, so src/main/detectSignals.ts reads either helper.
 //!
 //!   mic-apps               [{"bundleId","name","pid"}] for each app recording from a microphone now
 //!   running-apps ID...     the IDs that have a running process
 //!   browser-title ID       {"title": the app's front window title, or null}
-//!   call-watch MS ID...    one JSON line every MS with the call app's windows (yogurt-mac's call-watch)
+//!   call-watch MS ID...    one JSON line every MS with the call app's windows (cakapp-mac's call-watch)
 //!
 //! IDs are the program's file name: "zoom.exe" (lowercased) on Windows, "zoom" or a Flatpak app id on Linux.
 

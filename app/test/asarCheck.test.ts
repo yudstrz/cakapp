@@ -12,7 +12,7 @@ it('flags source and test folders at the top of the archive, nothing else', () =
 })
 
 it('flags workspace packages copied into node_modules (vite bundles them; a copy is their source)', () => {
-  expect(sourceFolders(['/node_modules/@Cakapp/picker/src/index.ts', '/node_modules/@Cakapp/picker/package.json', '/node_modules/electron-updater/out/main.js'])).toEqual(['/node_modules/@Cakapp'])
+  expect(sourceFolders(['/node_modules/@cakapp/picker/src/index.ts', '/node_modules/@cakapp/picker/package.json', '/node_modules/electron-updater/out/main.js'])).toEqual(['/node_modules/@cakapp'])
 })
 
 it('reads a real archive: a clean one passes, one with src in it fails', async () => {

@@ -28,10 +28,10 @@ fn fail(s: &str) -> ! {
 }
 
 /// The profile folder, where Electron puts it (appData + "Cakapp"): %APPDATA%\Cakapp on Windows,
-/// $XDG_CONFIG_HOME/Cakapp or ~/.config/Cakapp on Linux. CAKAPP_USER_DATA/YOGURT_USER_DATA uses a separate one.
+/// $XDG_CONFIG_HOME/Cakapp or ~/.config/Cakapp on Linux. CAKAPP_USER_DATA uses a separate one.
 fn profile(windows: bool, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |k: &str| var(k).filter(|v| !v.is_empty());
-    if let Some(p) = set("CAKAPP_USER_DATA").or_else(|| set("YOGURT_USER_DATA")) {
+    if let Some(p) = set("CAKAPP_USER_DATA") {
         return Some(p.into());
     }
     if windows {
@@ -44,7 +44,7 @@ fn profile(windows: bool, var: impl Fn(&str) -> Option<OsString>) -> Option<Path
 }
 
 #[cfg_attr(unix, allow(dead_code))]
-/// The pipe's name as Yogurt wrote it to mcp.pipe; anything else in that file is not followed.
+/// The pipe's name as Cakapp wrote it to mcp.pipe; anything else in that file is not followed.
 fn pipe_name(file: &str) -> Option<&str> {
     let name = file.trim();
     let id = name.strip_prefix(PIPE_PREFIX)?;
@@ -73,12 +73,12 @@ fn socket_too_long(path: &Path) -> bool {
     path.as_os_str().len() >= SUN_PATH
 }
 
-/// One connection to Yogurt, read on one thread while written on another.
+/// One connection to Cakapp, read on one thread while written on another.
 trait Conn: Send + Sync {
-    /// None: Yogurt went away. Some(0) only means try again.
+    /// None: Cakapp went away. Some(0) only means try again.
     fn read(&self, buf: &mut [u8]) -> Option<usize>;
     fn write(&self, buf: &[u8]) -> Option<usize>;
-    /// tells Yogurt nothing more is coming, where the connection can say so
+    /// tells Cakapp nothing more is coming, where the connection can say so
     fn close_write(&self);
 }
 
@@ -118,7 +118,7 @@ mod sock {
         UnixStream::connect(&path).ok().map(|s| Box::new(Sock(s)) as Box<dyn Conn>)
     }
 
-    /// in its own process group, so the AI app ending its group doesn't take Yogurt with it
+    /// in its own process group, so the AI app ending its group doesn't take Cakapp with it
     pub fn start(target: &Path) -> bool {
         use std::os::unix::process::CommandExt;
         super::command(target).process_group(0).spawn().is_ok()
@@ -129,7 +129,7 @@ mod sock {
 mod pipe {
     //! The few Windows calls needed, declared here instead of pulling in a crate.
     //! The pipe is opened for overlapped I/O: on a plain handle Windows runs one call at a time, so a read waiting
-    //! for Yogurt's answer would hold up the next message to it.
+    //! for Cakapp's answer would hold up the next message to it.
     use super::Conn;
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
@@ -225,13 +225,13 @@ mod pipe {
         None
     }
 
-    /// Detached, and out of the AI app's job when it allows that, so closing the AI app doesn't close Yogurt.
+    /// Detached, and out of the AI app's job when it allows that, so closing the AI app doesn't close Cakapp.
     pub fn start(target: &Path) -> bool {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        // Yogurt would otherwise inherit the AI app's stdin and stdout, and the AI app would wait on them after we end
+        // Cakapp would otherwise inherit the AI app's stdin and stdout, and the AI app would wait on them after we end
         for which in STD_HANDLES {
             unsafe { SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0) };
         }
@@ -246,7 +246,7 @@ use sock::{connect, start};
 #[cfg(windows)]
 use pipe::{connect, start};
 
-/// Yogurt with --hidden: it opens without a window, so starting a chat never pulls Yogurt in front
+/// Cakapp with --hidden: it opens without a window, so starting a chat never pulls Cakapp in front
 fn command(target: &Path) -> Command {
     let mut c = Command::new(target);
     c.arg("--hidden").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -257,7 +257,7 @@ fn main() {
     let windows = cfg!(windows);
     let profile = profile(windows, |k| env::var_os(k)).unwrap_or_else(|| fail(NOT_RUNNING));
     let mut conn = connect(&profile);
-    if conn.is_none() && env::var_os("YOGURT_MCP_NO_LAUNCH").is_none() {
+    if conn.is_none() && env::var_os("CAKAPP_MCP_NO_LAUNCH").is_none() {
         let recorded = std::fs::read_to_string(profile.join("mcp-launch")).ok();
         if let Some(target) = launch_target(windows, recorded, env::current_exe().ok()) {
             if start(&target) {
@@ -273,7 +273,7 @@ fn main() {
     }
     let conn: Arc<dyn Conn> = Arc::from(conn.unwrap_or_else(|| fail(NOT_RUNNING)));
 
-    // Yogurt's answers → stdout; when Yogurt goes away, so does this
+    // Cakapp's answers → stdout; when Cakapp goes away, so does this
     let from = conn.clone();
     thread::spawn(move || {
         let mut out = io::stdout().lock();
@@ -290,7 +290,7 @@ fn main() {
             }
         }
     });
-    // the AI app's messages → Yogurt; the app closing stdin ends the session
+    // the AI app's messages → Cakapp; the app closing stdin ends the session
     let mut input = io::stdin().lock();
     let mut buf = vec![0u8; 65536];
     loop {
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn a_separate_profile_wins() {
-        let e = env_of(&[("YOGURT_USER_DATA", "/tmp/p"), ("APPDATA", "C:/x"), ("HOME", "/h")]);
+        let e = env_of(&[("CAKAPP_USER_DATA", "/tmp/p"), ("APPDATA", "C:/x"), ("HOME", "/h")]);
         assert_eq!(profile(true, &e), Some(PathBuf::from("/tmp/p")));
         assert_eq!(profile(false, &e), Some(PathBuf::from("/tmp/p")));
     }

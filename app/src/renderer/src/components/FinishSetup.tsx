@@ -74,8 +74,8 @@ export function FinishSetup() {
         if (revision === readRevision.current) { setItems(missing(s, kinds())); setOpen(true) }
       }, () => {})
     }
-    window.addEventListener('yogurt:finish-setup', show)
-    return () => window.removeEventListener('yogurt:finish-setup', show)
+    window.addEventListener('cakapp:finish-setup', show)
+    return () => window.removeEventListener('cakapp:finish-setup', show)
   }, [])
   useLayoutEffect(() => {
     const el = panel.current

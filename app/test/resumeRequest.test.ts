@@ -57,7 +57,7 @@ beforeEach(() => {
   transcriptGet.mockResolvedValue([])
   resume.mockResolvedValue({ id: meeting.id })
   stopSummary.mockResolvedValue(undefined)
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }), Cakapp: {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }), cakapp: {
     meetings: { get: async () => meeting, onChange: (cb: typeof meetingChanged) => { meetingListeners.add(cb); return ()=>meetingListeners.delete(cb) }, resume, stop: vi.fn() },
     notes: { stop: stopSummary, setMine: async (_id: string, _text: string, revision: number) => ({ revision, status: 'saved' }), get: async () => notes, onChange: (cb: typeof notesChanged) => { notesChanged = cb; return vi.fn() } },
     transcript: { get: transcriptGet, onSegment: (cb: typeof segmentChanged) => { segmentChanged = cb; return vi.fn() }, onSpeakers: (cb: typeof transcriptChanged) => { transcriptChanged = cb; return vi.fn() } },

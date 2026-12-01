@@ -1,22 +1,22 @@
-// Yogurt's Mac helper: the calendars this Mac already has (iCloud, Google, Exchange… added in System Settings →
+// Cakapp's Mac helper: the calendars this Mac already has (iCloud, Google, Exchange… added in System Settings →
 // Internet Accounts) through EventKit, and which apps are using the microphone (Core Audio, macOS 14+).
 // Prints JSON; errors go to stderr with exit 1.
-//   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
-//   yogurt-mac calendar-auth         → asks once (the system's own prompt), then the status
-//   yogurt-mac events FROM TO        → meetings between two ISO dates (all-day and cancelled ones left out)
-//   yogurt-mac mic-apps              → [{"bundleId","name","pid"}] of processes using audio input right now
-//   yogurt-mac running-apps ID...    → the supplied bundle IDs currently present in NSRunningApplication
-//   yogurt-mac browser-title ID      → {"title":string|null}: the front tab's name in Chrome, Arc, Edge, Brave or Safari (only if running)
-//   yogurt-mac permissions           → {"mic":"authorized"|"denied"|"restricted"|"notDetermined","systemAudio":0|1|2,"calendar":…,
+//   cakapp-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
+//   cakapp-mac calendar-auth         → asks once (the system's own prompt), then the status
+//   cakapp-mac events FROM TO        → meetings between two ISO dates (all-day and cancelled ones left out)
+//   cakapp-mac mic-apps              → [{"bundleId","name","pid"}] of processes using audio input right now
+//   cakapp-mac running-apps ID...    → the supplied bundle IDs currently present in NSRunningApplication
+//   cakapp-mac browser-title ID      → {"title":string|null}: the front tab's name in Chrome, Arc, Edge, Brave or Safari (only if running)
+//   cakapp-mac permissions           → {"mic":"authorized"|"denied"|"restricted"|"notDetermined","systemAudio":0|1|2,"calendar":…,
 //                                       "accessibility":bool}
-//   yogurt-mac media-auth            → asks once to control each running player (the system's own prompt), then {"players"}
-//   yogurt-mac mic-auth              → asks for the microphone once (the system's own prompt), then {"status"}
-//   yogurt-mac audio-auth            → asks to record the computer's sound once, then {"status":0|1|2}
-//   yogurt-mac media-pause           → {"paused":[bundle ids]}: pauses Music and Spotify, only those running and playing
-//   yogurt-mac media-resume ID...    → {"resumed":[bundle ids]}: plays those again, unless they are already playing
-//   yogurt-mac mic-devices           → {"devices":[{"uid","name","default":bool}]}: every microphone, and which one the Mac uses now
-//   yogurt-mac ax-auth               → asks for Accessibility once (the system's own prompt), then {"trusted":bool}
-//   yogurt-mac call-watch MS [--pid N]... ID...
+//   cakapp-mac media-auth            → asks once to control each running player (the system's own prompt), then {"players"}
+//   cakapp-mac mic-auth              → asks for the microphone once (the system's own prompt), then {"status"}
+//   cakapp-mac audio-auth            → asks to record the computer's sound once, then {"status":0|1|2}
+//   cakapp-mac media-pause           → {"paused":[bundle ids]}: pauses Music and Spotify, only those running and playing
+//   cakapp-mac media-resume ID...    → {"resumed":[bundle ids]}: plays those again, unless they are already playing
+//   cakapp-mac mic-devices           → {"devices":[{"uid","name","default":bool}]}: every microphone, and which one the Mac uses now
+//   cakapp-mac ax-auth               → asks for Accessibility once (the system's own prompt), then {"trusted":bool}
+//   cakapp-mac call-watch MS [--pid N]... ID...
 //                                    → one JSON line every MS ms until stdin closes: the call app's meeting windows as
 //                                       accessibility trees {"t","app","windows":[{"title","id","tree"}]}, or {"t","error"};
 //                                       with --pid, only the app processes those mic processes belong to
@@ -53,7 +53,7 @@ func status() -> String {
   }
 }
 
-func needAccess() { if status() != "granted" { fail("Yogurt doesn't have access to Calendar yet. Allow it in System Settings → Privacy & Security → Calendars.") } }
+func needAccess() { if status() != "granted" { fail("Cakapp doesn't have access to Calendar yet. Allow it in System Settings → Privacy & Security → Calendars.") } }
 
 // MARK: Core Audio
 
@@ -159,7 +159,7 @@ let players = ["com.apple.Music", "com.spotify.client"]
 func running(_ id: String) -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty }
 /**
  * One command to a player, only if it's still running right now (it may have quit since the last look, and
- * `tell` would start it again). The first time, the Mac asks the person to let Yogurt control it; a no reads as nothing.
+ * `tell` would start it again). The first time, the Mac asks the person to let Cakapp control it; a no reads as nothing.
  */
 func tell(_ id: String, _ what: String) -> String? {
   guard running(id) else { return nil }
@@ -176,7 +176,7 @@ func pausePlayers() -> [String] {
 func resumePlayers(_ ids: [String]) -> [String] {
   ids.filter { players.contains($0) && running($0) && !playing($0) }.filter { id in _ = tell(id, "play"); return true }
 }
-/** May Yogurt control this player? ask: show the Mac's question if it hasn't been answered. Never launches it. */
+/** May Cakapp control this player? ask: show the Mac's question if it hasn't been answered. Never launches it. */
 func automation(_ id: String, ask: Bool) -> String {
   var target = AEAddressDesc()
   let created = id.withCString { AECreateDesc(typeApplicationBundleID, $0, strlen($0), &target) }
@@ -213,8 +213,8 @@ func browserTitle(_ id: String) -> String? {
 
 /**
  * Who is in a call and who is talking, as the call app shows it: its meeting windows copied out of the accessibility
- * tree, read-only (nothing is clicked or changed in the app). Only the call app Yogurt was told about, the frontmost
- * one first. Yogurt reads the tree (src/main/callNames/parse.ts). Chromium and Electron build a page's tree only when
+ * tree, read-only (nothing is clicked or changed in the app). Only the call app Cakapp was told about, the frontmost
+ * one first. Cakapp reads the tree (src/main/callNames/parse.ts). Chromium and Electron build a page's tree only when
  * an assistive app asks, so they are asked the way screen readers do (AXManualAccessibility): see askTree.
  */
 let axKeys = [kAXRoleAttribute, kAXSubroleAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXIdentifierAttribute, "AXDOMClassList", kAXChildrenAttribute, kAXSizeAttribute] as [String]
@@ -384,7 +384,7 @@ func owningApp(_ pid: pid_t, ids: [String]) -> NSRunningApplication? {
 }
 
 func watchCalls(every: Int, ids: [String], pids: [pid_t] = []) {
-  // Yogurt closes stdin to stop the watch (and a crashed Yogurt closes it too)
+  // Cakapp closes stdin to stop the watch (and a crashed Cakapp closes it too)
   DispatchQueue.global().async { _ = FileHandle.standardInput.readDataToEndOfFile(); DispatchQueue.main.sync { resetTrees() }; exit(0) }
   let line = { (v: [String: Any]) in
     guard let d = try? JSONSerialization.data(withJSONObject: v) else { return }
@@ -486,7 +486,7 @@ case "events":
     if let l = e.location, !l.isEmpty { o["location"] = l }
     if let n = e.notes, !n.isEmpty { o["notes"] = String(n.prefix(2000)) }
     if let u = e.url { o["url"] = u.absoluteString }
-    // the person using this Mac, apart: their address says which company they are with (Yogurt spells it right)
+    // the person using this Mac, apart: their address says which company they are with (Cakapp spells it right)
     if let me = e.attendees?.first(where: { $0.isCurrentUser }) {
       if me.url.absoluteString.hasPrefix("mailto:") { o["me"] = String(me.url.absoluteString.dropFirst(7)) }
       if me.participantStatus == .declined { o["declined"] = true }
@@ -534,5 +534,5 @@ case "call-watch":
 case "mic-devices":
   out(["devices": inputDevices()])
 default:
-  fail("usage: yogurt-mac calendar-status | calendar-auth | events FROM TO | mic-apps | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
+  fail("usage: cakapp-mac calendar-status | calendar-auth | events FROM TO | mic-apps | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
 }

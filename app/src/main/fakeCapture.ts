@@ -51,7 +51,7 @@ export function wavOf(chunks: Float32Array[], rate = RATE): Buffer {
 const level = (xs: Float32Array) => Math.max(0, Math.min(1, (20 * Math.log10(rms(xs) + 1e-9) + 60) / 60))
 
 /**
- * fake Apple speech (YOGURT_FAKE_SPEECH=1), sent the way SpeechTranscriber sends it: a volatile reading as one run that
+ * fake Apple speech (CAKAPP_FAKE_SPEECH=1), sent the way SpeechTranscriber sends it: a volatile reading as one run that
  * starts where the track's last final ended, then the settled phrase from its first word, a run a word.
  */
 const SPEECH: Array<{ track: Track; at: number; finalMs: number; text: string }> = [

@@ -1,5 +1,5 @@
-//! `yogurt-system call-watch MS ID...`: who is in a call and who is talking, as the call app shows it through
-//! AT-SPI, one JSON line per reading (the same shape as yogurt-mac's call-watch). Linux only.
+//! `cakapp-system call-watch MS ID...`: who is in a call and who is talking, as the call app shows it through
+//! AT-SPI, one JSON line per reading (the same shape as cakapp-mac's call-watch). Linux only.
 
 use std::fs;
 use std::io::Read;
@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::atspi::{window_role, A11y, App};
 use crate::call::{call_window, is_call_tree, kind, now_ms, Kind};
 
-/// The watch: read the apps asked about every `every_ms`, until Yogurt closes stdin (or dies, which closes it too)
+/// The watch: read the apps asked about every `every_ms`, until Cakapp closes stdin (or dies, which closes it too)
 pub fn watch(every_ms: u64, ids: &[String]) -> ! {
     std::thread::spawn(|| {
         let mut sink = Vec::new();

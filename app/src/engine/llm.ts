@@ -27,8 +27,8 @@ export function createLlm() {
   let main: LlamaContextSequence | undefined
   /** the embedding model (meaning search across meetings): small, its own context, kept until let go */
   let embedder: { path: string; model: LlamaModel; context: LlamaEmbeddingContext } | undefined
-  // YOGURT_ENGINE_GPU=off: the graphics card crashed the engine before, on Windows or Linux (src/main/engine.ts)
-  const getL = async () => (llama ??= await getLlama(process.env.YOGURT_ENGINE_GPU === 'off' ? { gpu: false } : undefined))
+  // CAKAPP_ENGINE_GPU=off: the graphics card crashed the engine before, on Windows or Linux (src/main/engine.ts)
+  const getL = async () => (llama ??= await getLlama(process.env.CAKAPP_ENGINE_GPU === 'off' ? { gpu: false } : undefined))
   // Gemma's auto wrapper requests thinking; a zero token budget cuts it off instead of disabling it.
   const threads = (l: Llama) => { const n = engineThreads(process.platform, l.cpuMathCores, availableParallelism()); return n === undefined ? {} : { threads: n } }
   const chatWrapper = () => model?.fileInfo.metadata.general.architecture === 'gemma4' ? new Gemma4ChatWrapper({ reasoning: false }) : 'auto' as const

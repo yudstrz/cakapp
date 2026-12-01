@@ -9,7 +9,7 @@ Dokumen ini memandu tim IT perusahaan dan karyawan untuk men-deploy, mengamankan
 | Komponen | Lokasi Kode | Target Deployment | Database | Fungsi Utama |
 | --- | --- | --- | --- | --- |
 | **Website Portal** | `web/` | **Vercel** (Next.js App Router) | **Neon PostgreSQL** (100% langsung, tanpa SQLite) | Halaman beranda, login/register **BetterAuth**, Dashboard rapat web, Audio Studio web, RAG Search & Ask AI, manajemen Workspace tim, tautan share publik (`/share/[token]`), halaman unduh `/download`, dan proxy AI Cloud (`/api/ai/*`, `/api/sync`). |
-| **Aplikasi Desktop** | `app/` | **PC Karyawan** (`Cakapp-windows-x64.exe` / `.dmg` / `.AppImage`) | **SQLite Lokal** (`yogurt.db`) + **Sync Neon PostgreSQL** | Deteksi panggilan rapat (Zoom, Meet, Teams, Slack), perekaman audio dual-track tanpa bot, Whisper STT lokal, ringkasan offline via Local LLM (`node-llama-cpp`), penyimpanan lokal offline queue, dan sinkronisasi dua arah ke Cloud/Portal Web. |
+| **Aplikasi Desktop** | `app/` | **PC Karyawan** (`Cakapp-windows-x64.exe` / `.dmg` / `.AppImage`) | **SQLite Lokal** (`cakapp.db`) + **Sync Neon PostgreSQL** | Deteksi panggilan rapat (Zoom, Meet, Teams, Slack), perekaman audio dual-track tanpa bot, Whisper STT lokal, ringkasan offline via Local LLM (`node-llama-cpp`), penyimpanan lokal offline queue, dan sinkronisasi dua arah ke Cloud/Portal Web. |
 
 ---
 

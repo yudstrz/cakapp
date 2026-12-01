@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Runs the helpers of an installed Windows or Linux Yogurt from its own folder, the way the app does (no shell):
+// Runs the helpers of an installed Windows or Linux Cakapp from its own folder, the way the app does (no shell):
 //   node scripts/helpers-smoke.mjs --resources <install>/resources [--model ggml-tiny.en.bin --wav clip.wav --expect a,b] [--no-whisper]
 // The recorder answers each subcommand and records a few seconds (from whatever devices the runner has), the system and
 // AI apps helpers start, and with --model whisper-server starts from there and transcribes the clip (scripts/whisper-smoke.mjs).
-// --no-whisper: a build without whisper-server (CI's tests, YOGURT_NO_WHISPER=1).
+// --no-whisper: a build without whisper-server (CI's tests, CAKAPP_NO_WHISPER=1).
 import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -60,7 +60,7 @@ check(Array.isArray(json(apps.stdout)) || apps.status !== 0, 'Cakapp-system mic-
 // and start the installed Cakapp (it looks next to itself on Windows)
 const relay = join(mkdtempSync(join(tmpdir(), 'cakapp-mcp-')), win ? 'Cakapp-mcp.exe' : 'Cakapp-mcp')
 copyFileSync(bin('Cakapp-mcp'), relay)
-const mcp = spawnSync(relay, [], { input: '', encoding: 'utf8', timeout: 90_000, windowsHide: true, env: { ...process.env, YOGURT_USER_DATA: mkdtempSync(join(tmpdir(), 'cakapp-p-')) } })
+const mcp = spawnSync(relay, [], { input: '', encoding: 'utf8', timeout: 90_000, windowsHide: true, env: { ...process.env, CAKAPP_USER_DATA: mkdtempSync(join(tmpdir(), 'cakapp-p-')) } })
 check(mcp.status === 1 && mcp.stderr.trim().length > 0, 'Cakapp-mcp ends with words when Cakapp is not open', mcp.stderr.trim().split('\n')[0])
 
 if (a.model && a.wav) {

@@ -142,9 +142,9 @@ let presentMain = (_foreground = false) => { }
 let updateMainMenu = () => { }
 let menuBar: ReturnType<typeof createTray> | undefined
 /** test runs: no window on screen, never takes focus from what the person is doing */
-const BACKGROUND = process.env.YOGURT_BACKGROUND === '1'
+const BACKGROUND = process.env.CAKAPP_BACKGROUND === '1'
 mcpQuiet = !BACKGROUND && startedHidden(process.platform, process.argv)
-// an AI app's yogurt-mcp starting Cakapp while it was still opening (--hidden) brings no window forward.
+// an AI app's cakapp-mcp starting Cakapp while it was still opening (--hidden) brings no window forward.
 // Also handles deep-link callbacks (com.cakapp.app://...) arriving via second-instance on Windows/Linux.
 app.on('second-instance', (_e, argv) => {
   if (appBooted && !startedHidden(process.platform, argv)) showMain()
@@ -164,8 +164,8 @@ app.on('open-url', (_event, url) => {
 
 /** Links open in the user's browser, never inside the app window. */
 function openExternally(url: string) {
-  // fake mode opens nothing (tests), unless a person trying it by hand asks for links (YOGURT_FAKE_OPEN_LINKS=1)
-  if ((!isFake() || process.env.YOGURT_FAKE_OPEN_LINKS === '1') && /^https:\/\//.test(url)) void shell.openExternal(url)
+  // fake mode opens nothing (tests), unless a person trying it by hand asks for links (CAKAPP_FAKE_OPEN_LINKS=1)
+  if ((!isFake() || process.env.CAKAPP_FAKE_OPEN_LINKS === '1') && /^https:\/\//.test(url)) void shell.openExternal(url)
 }
 
 let updateWidgetVisibility = () => { }
@@ -271,7 +271,7 @@ function createSetup(): SetupController {
     },
     // the one in this build: new models come with app updates
     getCatalog: async () => loadCatalog({ bundled: bundledCatalog, licenses }),
-    download: isFake() ? fakeDownloadDeps({ stepMs: Number(process.env.YOGURT_FAKE_STEP_MS ?? 5), notesMs: Number(process.env.YOGURT_FAKE_NOTES_MODEL_MS ?? 0), notesFailOnce: process.env.YOGURT_FAKE_NOTES_MODEL_FAIL_ONCE === '1' }) : realDeps,
+    download: isFake() ? fakeDownloadDeps({ stepMs: Number(process.env.CAKAPP_FAKE_STEP_MS ?? 5), notesMs: Number(process.env.CAKAPP_FAKE_NOTES_MODEL_MS ?? 0), notesFailOnce: process.env.CAKAPP_FAKE_NOTES_MODEL_FAIL_ONCE === '1' }) : realDeps,
     ...(isFake() ? { sha256Override: 'FAKE' } : {}),
     // Windows and Linux: speech models timed on this computer (asr/speedCheck.ts); a Mac never is
     ...(platform === 'darwin' ? {} : { speed: { ...speedStore(speedFile()), measure: isFake() ? fakeMeasure() : (model: string) => measureSpeed(model, { binary: whisperServerPath(), vadModel: vadModelPath(), clip: speedClipPath() ?? '' }) } }),
@@ -280,13 +280,13 @@ function createSetup(): SetupController {
 /** what the speed check found (Windows and Linux) */
 const speedFile = () => join(userDataDir(), 'speech-speed.json')
 
-/** What this computer can do (fake mode can pretend with YOGURT_FAKE_PLATFORM): Windows and Linux read their calendar from a calendar link */
+/** What this computer can do (fake mode can pretend with CAKAPP_FAKE_PLATFORM): Windows and Linux read their calendar from a calendar link */
 const platform = platformOf(process.platform, process.env)
 const caps = capabilities(platform)
 setCalendarSupported(caps.calendar)
-// the call apps yogurt-system names on this computer (fake mode's helper speaks in a Mac's ids)
+// the call apps cakapp-system names on this computer (fake mode's helper speaks in a Mac's ids)
 useCallApps(isFake() ? 'darwin' : process.platform)
-/** Windows and Linux: the recorder lists the mics itself (yogurt-audio mic-devices) */
+/** Windows and Linux: the recorder lists the mics itself (cakapp-audio mic-devices) */
 const audioHelper = createHelperRunner(audioHelperPath)
 /** Windows: the recorder said the mic is blocked (Privacy & security), until a recording hears it again */
 let micBlocked = false
@@ -375,7 +375,7 @@ const fakeCallWatch: Watch = (ids, onLine) => {
   void import('./callNames/fake').then((m) => { if (!stopped) inner = m.fakeWatch()(ids, onLine) })
   return { stop: () => { stopped = true; inner?.stop() } }
 }
-const macName = () => (isFake() ? process.env.YOGURT_FAKE_FULL_NAME ?? 'Sam Rivera' : macFullName())
+const macName = () => (isFake() ? process.env.CAKAPP_FAKE_FULL_NAME ?? 'Sam Rivera' : macFullName())
 
 /** starting and pausing a recording the way home and the widget do, for AI apps (set once detection starts) */
 let recordingControls: { start(o: { eventId?: string; title?: string }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
@@ -393,7 +393,7 @@ function startDetection() {
   const signals = createSignals({ helper: runHelper, events: readCalendar })
   refreshCalendarConsumers = () => signals.invalidateCalendar()
   let lastReading: { micApps: MicApp[]; runningApps?: string[] } | undefined
-  // yogurt-system (Windows, Linux) reads no single process yet; the Mac helper does
+  // cakapp-system (Windows, Linux) reads no single process yet; the Mac helper does
   if (process.platform === 'darwin') micPidsNow = (app) => (lastReading ? micPids(lastReading.micApps, lastReading.runningApps, app) : [])
   const now = isFake() ? fakeNow : Date.now
   let fakeSilence: number | undefined
@@ -407,7 +407,7 @@ function startDetection() {
     // no "Take notes?" while onboarding is still on screen
     ready: () => !onboardingShowing(),
     // fake mode: tests can shorten the grace
-    graceMs: isFake() && process.env.YOGURT_FAKE_CALL_GONE_MS ? Number(process.env.YOGURT_FAKE_CALL_GONE_MS) : CALL_GONE_MS,
+    graceMs: isFake() && process.env.CAKAPP_FAKE_CALL_GONE_MS ? Number(process.env.CAKAPP_FAKE_CALL_GONE_MS) : CALL_GONE_MS,
   })
   onMeetingStop(() => { watcher.cleared() })
   const prompts = createPrompts({
@@ -644,7 +644,7 @@ if (singleInstance) app.whenReady().then(() => {
     file: join(userDataDir(), 'settings.json'), permissions, kinds: supportedKinds(caps), os: platform,
     ...(calendarLinks && caps.calendarLink ? { calendarLinked: () => calendarLinks.status() === 'granted' } : {}),
     // fake mode asks the first-run questions only when a test sets the permissions
-    ask: !isFake() || !!process.env.YOGURT_FAKE_PERMISSIONS,
+    ask: !isFake() || !!process.env.CAKAPP_FAKE_PERMISSIONS,
     setLogin: (on) => { if (!isFake()) setLoginItem(on) },
     setTrayVisible: (on) => menuBar?.setVisible(on),
     setShowNextMeeting: (on) => menuBar?.setShowNextMeeting(on),
@@ -666,7 +666,7 @@ if (singleInstance) app.whenReady().then(() => {
       app.relaunch(relaunchOptions(process.platform, app.isPackaged, process.execPath, process.env.APPIMAGE)); app.quit()
       return true
     },
-    slowStartMs: isFake() ? Number(process.env.YOGURT_FAKE_BOOT_MS ?? 0) : 0,
+    slowStartMs: isFake() ? Number(process.env.CAKAPP_FAKE_BOOT_MS ?? 0) : 0,
     onSpoken: () => spokenChanged(),
     onMarkdownBackup: () => { void syncMarkdownAll() },
   })
@@ -762,7 +762,7 @@ if (singleInstance) app.whenReady().then(() => {
     spoken: () => spokenSetting(loadSettings(settingsFile)),
     // Apple's on-device speech for the live words (macOS 26, Apple Silicon); fake mode has a stand-in when a test asks
     speech: {
-      host: { platform: process.platform, arch: process.arch, osRelease: isFake() ? (process.env.YOGURT_FAKE_SPEECH === '1' ? '25.4.0' : '24.0.0') : os.release() }, binary: audioHelperPath(),
+      host: { platform: process.platform, arch: process.arch, osRelease: isFake() ? (process.env.CAKAPP_FAKE_SPEECH === '1' ? '25.4.0' : '24.0.0') : os.release() }, binary: audioHelperPath(),
       ui: () => localeOf(loadSettings(join(userDataDir(), 'settings.json')), systemLocale()), last: () => store.lastLanguage(),
       ...(isFake() ? { locales: async () => ({ available: true, supported: ['en-US', 'es-ES'], installed: ['en-US'] }), install: async () => true } : {}),
     }
@@ -807,7 +807,7 @@ if (singleInstance) app.whenReady().then(() => {
     return g
   }, (e) => { console.warn("couldn't check the graphics", e); return null })
   // fake mode: the fixed Mac (a bigger one) unless a test asks for a 16 GB one
-  const smallMac = isFake() ? process.env.YOGURT_FAKE_SMALL_MAC === '1' : isSmallMac(os.totalmem())
+  const smallMac = isFake() ? process.env.CAKAPP_FAKE_SMALL_MAC === '1' : isSmallMac(os.totalmem())
   const memory = notesMemory(smallMac)
   const model = createNotesModel({ engine, modelPath: () => setup.notesPath(), onLoaded: path => setup.notesModelLoaded(path), contextSize: memory.contextSize, ...(memory.releaseSpeech ? { beforeLoad: releaseIdleSpeech } : {}) })
   // first run: the notes model lands after recording already works; jobs wait in the queue for it
@@ -1045,7 +1045,7 @@ if (singleInstance) app.whenReady().then(() => {
   ipcMain.handle('conversations:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') conversations.rename(id, title) })
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })
   // a meeting's two tracks, once recording has finished them (fake mode writes wav stand-ins)
-  const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
+  const audioKinds: AudioExt[] = isFake() && process.env.CAKAPP_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
   const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const finishedMeeting = (id: string) => { const m = store.meeting(id); return !!m && m.state !== 'recording' }
   protocol.handle(AUDIO_SCHEME, createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds }))
@@ -1442,7 +1442,7 @@ if (singleInstance) app.whenReady().then(() => {
     // opened from a folder's page: only its meetings
     const sp = isId(folder) ? folder : undefined
     // fake mode: short questions answer late, so a test can see an older answer never replace a newer one
-    if (isFake() && process.env.YOGURT_FAKE_SEARCH_SLOW === '1' && query.trim().length <= 4) await new Promise((r) => setTimeout(r, 1000))
+    if (isFake() && process.env.CAKAPP_FAKE_SEARCH_SLOW === '1' && query.trim().length <= 4) await new Promise((r) => setTimeout(r, 1000))
     const hits = query.trim() || personSearch ? store.search(query, personSearch ? Infinity : 30, sp, { locale: app.getLocale(), language: uiLanguage(), people }) : store.meetingCards({ limit: 3, folder: sp }).map((c) => ({ meetingId: c.id, snippet: '', parts: [] }))
     return hits.flatMap((h) => {
       const m = store.meeting(h.meetingId)
@@ -1461,21 +1461,21 @@ if (singleInstance) app.whenReady().then(() => {
   ipcMain.handle('nav:current', () => route)
   ipcMain.handle('nav:take-ask', () => { const pending = pendingAsk; pendingAsk = false; return pending })
   // opened by the Mac at login: just the menu bar, until a call or a click
-  // opened by an AI app's yogurt-mcp off a Mac (--hidden): the same, so no window jumps in front of it
+  // opened by an AI app's cakapp-mcp off a Mac (--hidden): the same, so no window jumps in front of it
   if (!openedAtLogin() && !startedHidden(process.platform, process.argv)) createWindow()
   appBooted = true
   startDetection()
   void setup.start()
   // new versions from GitHub Releases, downloaded in the background and installed on quit
   const updatesAvailable = updatesOn({
-    packaged: app.isPackaged, fake: isFake(), profile: !!process.env.YOGURT_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,
+    packaged: app.isPackaged, fake: isFake(), profile: !!process.env.CAKAPP_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,
     feed: app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     preview: app.isPackaged && isPreviewBuild((() => { try { return readFileSync(join(app.getAppPath(), 'package.json'), 'utf8') } catch { return '' } })())
   })
   hookUpdates({
     file: join(userDataDir(), 'settings.json'), available: updatesAvailable, recording: () => !!activeMeeting(),
     // fake mode: a test pretends a version downloaded
-    fake: isFake() && process.env.YOGURT_FAKE_UPDATE ? { version: process.env.YOGURT_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined
+    fake: isFake() && process.env.CAKAPP_FAKE_UPDATE ? { version: process.env.CAKAPP_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined
   })
     .catch((err) => console.warn("couldn't start looking for new versions", err))
   // the Dock icon: the main window, even while the widget is up

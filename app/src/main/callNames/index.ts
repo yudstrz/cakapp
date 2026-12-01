@@ -11,7 +11,7 @@ import { readCallDetail, summarize, type AxWindow, type CallKind } from './parse
  * Nothing is guessed, and nothing leaves the computer.
  */
 
-/** what yogurt-mac call-watch prints each time it reads: the call windows, or why it could not */
+/** what cakapp-mac call-watch prints each time it reads: the call windows, or why it could not */
 export type WatchLine = { t: number; app?: string; windows?: AxWindow[]; error?: string }
 /** pids: read only these processes' windows (the call app's processes on the mic); none known, the app's frontmost with a call */
 export type Watch = (ids: string[], onLine: (l: WatchLine) => void, pids?: number[]) => { stop(): void }

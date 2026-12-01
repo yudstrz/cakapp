@@ -43,7 +43,7 @@ const MAC_HELPERS: Record<string, string> = {
 }
 const named = (name: string, ids: string[], browser?: boolean): CallApp[] => ids.map((id) => ({ id, name, ...(browser ? { browser } : {}) }))
 /**
- * yogurt-system names an app by its program on Windows (lowercase .exe; Edge WebView2 already resolved to the app that
+ * cakapp-system names an app by its program on Windows (lowercase .exe; Edge WebView2 already resolved to the app that
  * owns it) and on Linux by its Flatpak or portal id, else its program. Google Meet is a browser call everywhere.
  */
 const APPS_BY_OS: Record<string, CallApp[]> = {
@@ -68,7 +68,7 @@ const HELPERS_BY_OS: Record<string, Record<string, string>> = {
   win32: { 'cpthost.exe': 'zoom.exe', 'zoomwebviewhost.exe': 'zoom.exe' },
   linux: {},
 }
-/** Cakapp's own recorder holds the mic while it records; yogurt-system lists it like any app off a Mac */
+/** Cakapp's own recorder holds the mic while it records; cakapp-system lists it like any app off a Mac */
 const OWN_BY_OS: Record<string, string[]> = { darwin: [], win32: ['Cakapp-audio.exe', 'Cakapp.exe', 'yogurt-audio.exe', 'yogurt.exe', 'cakapp.exe'], linux: ['Cakapp-audio', 'Cakapp', 'yogurt-audio', 'yogurt', 'Yogurt', 'cakapp'] }
 let APPS = MAC_APPS
 let HELPERS = MAC_HELPERS

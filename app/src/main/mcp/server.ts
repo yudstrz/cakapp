@@ -10,7 +10,7 @@ import { importTools, importHandlers } from './importMeeting'
 
 /**
  * Cakapp as an MCP server, so an AI app on this Mac (Claude, Cursor, …) can use the person's meetings: JSON-RPC
- * messages in, answers out (socket.ts carries them; the yogurt-mcp helper connects the app to it).
+ * messages in, answers out (socket.ts carries them; the cakapp-mcp helper connects the app to it).
  * Off until the person turns it on in Settings: until then every tool says where to turn it on and gives nothing.
  * Reading is all it does unless the person also lets AI apps make changes; then each change goes through the same
  * functions the app's own buttons use. Nothing is ever deleted for good: meetings go to the Trash.
@@ -292,7 +292,7 @@ export function createMcp(d: McpDeps): Mcp {
         return ok(msgId, {
           protocolVersion: VERSIONS.includes(String(asked)) ? asked : VERSIONS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: 'yogurt', title: 'Cakapp', version: d.version },
+          serverInfo: { name: 'cakapp', title: 'Cakapp', version: d.version },
           instructions: `Cakapp holds the person's meeting notes, transcripts and recordings on this ${mac ? 'Mac' : 'computer'}. Use list_meetings or search to find a meeting, then get_meeting, get_transcript or get_audio.`
             + " With changes allowed in Cakapp's Settings, it can also file and edit meetings, take notes of a call, and bring in meetings from other notes apps (create_meeting).",
         })

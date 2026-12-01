@@ -13,9 +13,15 @@ it('uninstalling on Windows never deletes the profile: it holds every meeting', 
 })
 
 it('Windows and Linux builds have fixed file names, like the Mac one', () => {
-  expect(config).toContain('artifactName: Cakapp-mac-${arch}.${ext}')
+  expect(config).toContain('artifactName: Cakapp-macos-${arch}.${ext}')
   expect(config).toContain('artifactName: Cakapp-windows-${arch}.${ext}')
-  expect(config).toContain('artifactName: Cakapp-linux-${arch}.${ext}')
+  expect(config).toContain('artifactName: Cakapp-linux-x64.${ext}')
+})
+
+it('Linux ships both an AppImage and a .deb', () => {
+  const linux = config.split(/^linux:$/m)[1]?.split(/^dmg:$/m)[0] ?? ''
+  expect(linux).toContain('- target: AppImage')
+  expect(linux).toContain('- target: deb')
 })
 
 it('ships the compact and titled Mac tray templates at both display scales', () => {

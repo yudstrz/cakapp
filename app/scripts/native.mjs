@@ -1,7 +1,7 @@
 // Builds the helpers for this computer into resources/bin.
 // Mac: scripts/native.sh, unchanged.
 // Windows and Linux: the Rust helpers (recorder, system helper, AI apps relay) with cargo, then whisper-server and the
-// VAD model (scripts/whisper-build.mjs). YOGURT_NO_WHISPER=1 leaves whisper-server out (CI's fake-mode tests don't use it).
+// VAD model (scripts/whisper-build.mjs). CAKAPP_NO_WHISPER=1 leaves whisper-server out (CI's fake-mode tests don't use it).
 // Needs Rust (each crate's rust-toolchain.toml pins the version), CMake, and on Linux libpulse-dev and pkg-config.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -102,8 +102,8 @@ if (!existsSync(words) || sha(words) !== WORDS_SHA256) {
   }
 }
 
-if (process.env.YOGURT_NO_WHISPER === '1') {
-  console.log('whisper-server omitted via YOGURT_NO_WHISPER=1')
+if (process.env.CAKAPP_NO_WHISPER === '1') {
+  console.log('whisper-server omitted via CAKAPP_NO_WHISPER=1')
 } else if (hasCmake && hasCompiler) {
   run(process.execPath, [join(here, 'whisper-build.mjs'), ...process.argv.slice(2)])
 } else {

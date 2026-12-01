@@ -18,7 +18,7 @@ export type Capabilities = {
    */
   permissionPrompts: boolean
   /**
-   * Music and Spotify pause while a meeting records (AppleScript through yogurt-mac). Windows and Linux have no
+   * Music and Spotify pause while a meeting records (AppleScript through cakapp-mac). Windows and Linux have no
    * helper for it yet (their media sessions, MPRIS): nothing is paused there
    */
   mediaPause: boolean
@@ -26,7 +26,7 @@ export type Capabilities = {
 
 export function capabilities(platform: string): Capabilities {
   const mac = platform === 'darwin'
-  // Linux reads call names through AT-SPI, Windows through UI Automation (yogurt-system call-watch), the same WatchLine JSON as the Mac
+  // Linux reads call names through AT-SPI, Windows through UI Automation (cakapp-system call-watch), the same WatchLine JSON as the Mac
   return { calendar: true, calendarLink: !mac, callNames: mac || platform === 'linux' || platform === 'win32', permissionPrompts: mac, mediaPause: mac }
 }
 
@@ -38,11 +38,11 @@ export function settingsPage(platform: string, kind: PermissionKind): boolean {
   return platform === 'darwin' || (platform === 'win32' && WINDOWS_PAGES.has(kind))
 }
 
-/** The computer Cakapp runs on. Only fake mode may pretend to be another one (Cakapp_FAKE_PLATFORM / YOGURT_FAKE_PLATFORM). */
+/** The computer Cakapp runs on. Only fake mode may pretend to be another one (CAKAPP_FAKE_PLATFORM / CAKAPP_FAKE_PLATFORM). */
 export function platformOf(real: string, env: Record<string, string | undefined>): string {
   const fake =
-    (env.Cakapp_FAKE === '1' ? env.Cakapp_FAKE_PLATFORM : undefined) ??
-    (env.YOGURT_FAKE === '1' ? env.YOGURT_FAKE_PLATFORM : undefined)
+    (env.CAKAPP_FAKE === '1' ? env.CAKAPP_FAKE_PLATFORM : undefined) ??
+    (env.CAKAPP_FAKE === '1' ? env.CAKAPP_FAKE_PLATFORM : undefined)
   return fake === 'darwin' || fake === 'win32' || fake === 'linux' ? fake : real
 }
 
@@ -53,7 +53,7 @@ export function helperFile(kind: HelperKind, platform: string): string {
   return platform === 'win32' ? `${base}.exe` : base
 }
 
-/** Which helper lists the mics: yogurt-mac on a Mac; on Windows and Linux the recorder itself (yogurt-audio mic-devices, same JSON) */
+/** Which helper lists the mics: cakapp-mac on a Mac; on Windows and Linux the recorder itself (cakapp-audio mic-devices, same JSON) */
 export const micListHelper = (platform: string): HelperKind => (platform === 'darwin' ? 'system' : 'audio')
 
 /** The permissions this computer has: no calendar or names from calls means those are never asked for */

@@ -54,7 +54,7 @@ export type OnlineInviteActionResult =
 export type CakappApi = {
   reportRendererError(report: RendererError): void
   platform: NodeJS.Platform
-  /** the computer the screens are for: the real one, or in fake mode the one YOGURT_FAKE_PLATFORM pretends to be (shortcut keys follow it) */
+  /** the computer the screens are for: the real one, or in fake mode the one CAKAPP_FAKE_PLATFORM pretends to be (shortcut keys follow it) */
   os: string
   /** what this computer can do (shared/platform.ts): Windows and Linux hide the calendar and names from calls */
   capabilities: Capabilities
@@ -289,7 +289,7 @@ export type CakappApi = {
     /** the file just exported, in Finder */
     show(): void
   }
-  /** a meeting's recording, played at yogurt-audio://<meetingId>/<track> */
+  /** a meeting's recording, played at cakapp-audio://<meetingId>/<track> */
   audioUpload: {
     pick(): Promise<AudioUploadFile | null>
     inspect(token: string): Promise<number>

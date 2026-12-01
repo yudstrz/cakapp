@@ -54,13 +54,13 @@ it('local signing disables timestamps for every file; release signing keeps its 
   const signed = vi.spyOn(osx, 'signAsync').mockResolvedValue(undefined)
   try {
     const options = { identity: 'certificate', optionsForFile: (_file: string) => ({ timestamp: 'release-server', hardenedRuntime: true }) }
-    vi.stubEnv('Cakapp_SIGN_ID', 'Cakapp Local'); vi.stubEnv('Cakapp_NOTARIZE', '0')
+    vi.stubEnv('CAKAPP_SIGN_ID', 'Cakapp Local'); vi.stubEnv('CAKAPP_NOTARIZE', '0')
     await sign(options)
     const local = signed.mock.calls[0][0] as typeof options
     for (const file of [`${bin}/Cakapp-audio`, '/x/Cakapp.app/Contents/Frameworks/file']) {
       expect(local.optionsForFile(file)).toMatchObject({ timestamp: 'none', hardenedRuntime: true })
     }
-    vi.stubEnv('Cakapp_SIGN_ID', 'Developer ID')
+    vi.stubEnv('CAKAPP_SIGN_ID', 'Developer ID')
     await sign(options)
     const release = signed.mock.calls[1][0] as typeof options
     expect(release.optionsForFile('/x/Cakapp.app')).toMatchObject({ timestamp: 'release-server', hardenedRuntime: true })

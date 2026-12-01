@@ -1,99 +1,70 @@
 name: Release Desktop Installers
 
+# A v* tag builds Windows, Linux and macOS in parallel and uploads everything to that tag's GitHub Release.
+# Files: Cakapp-windows-x64.exe, Cakapp-linux-x64.AppImage, Cakapp-linux-x64.deb, Cakapp-macos-arm64.dmg
+# (plus the .zip, .blockmap and latest*.yml files the in-app updater reads). File names come from app/electron-builder.yml.
+# macOS is not code signed or notarized yet; .github/release-notes.md tells people how to open it.
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
-      draft:
-        description: Optional existing draft release tag (e.g. v1.0.1)
-        required: false
-        default: ''
+      tag:
+        description: Existing tag to build again (e.g. v1.0.16)
+        required: true
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   prepare:
     name: Prepare GitHub Release
     runs-on: ubuntu-latest
     steps:
-      - name: Ensure tag release exists before parallel uploads
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Checkout (release notes)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      # Created once here: the three build jobs then only upload to it, so they never race to create it.
+      - name: Ensure the release exists
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          gh release view "$TAG" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || \
-            gh release create "$TAG" -R "${GITHUB_REPOSITORY}" --title "Cakapp $TAG" --generate-notes
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Cakapp $TAG" \
+              --notes-file .github/release-notes.md --generate-notes
 
-  release-windows:
-    name: Build & Publish Windows (.exe)
+  build:
+    name: Build & upload (${{ matrix.name }})
     needs: prepare
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            builder: --win --x64
+          - os: ubuntu-latest
+            name: Linux
+            builder: --linux --x64
+          - os: macos-latest
+            name: macOS
+            # no certificate yet: CSC_IDENTITY_AUTO_DISCOVERY=false leaves the app unsigned (scripts/sign.cjs), and so is the disk image
+            builder: --mac --arm64 -c.dmg.sign=false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: pnpm
+          ref: ${{ env.TAG }}
 
-      - name: Setup MSVC build environment
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Setup Rust toolchain (for Cakapp-audio, Cakapp-system, Cakapp-mcp)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: '1.90.0'
-
-      - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
-
-      - name: Build native Rust helpers & Electron bundle
-        shell: pwsh
-        run: |
-          if ($env:VULKAN_SDK) {
-            node app/scripts/native.mjs
-          } else {
-            node app/scripts/native.mjs --cpu-only
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm --filter @cakapp/app exec electron-vite build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify non-stub native binaries
-        shell: pwsh
-        run: |
-          $required = @('Cakapp-audio.exe', 'Cakapp-system.exe', 'Cakapp-mcp.exe', 'whisper-server.exe')
-          foreach ($f in $required) {
-            $p = Join-Path 'app/resources/bin' $f
-            if (-not (Test-Path $p)) { throw "Missing required binary: $p" }
-            $size = (Get-Item $p).Length
-            Write-Host "$f -> $size bytes"
-            if ($size -lt 10240) { throw "Binary $f is a stub ($size bytes)! Rust/CMake build did not produce a real binary." }
-          }
-
-      - name: Package & publish Windows installer
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @cakapp/app exec electron-builder --win --x64 --publish always
-
-  release-linux:
-    name: Build & Publish Linux (.AppImage)
-    needs: prepare
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Linux audio & Vulkan build dependencies
+      - name: Install Linux audio and Vulkan build dependencies
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libpulse-dev pkg-config libvulkan-dev glslc spirv-headers
 
       - name: Setup pnpm
@@ -105,7 +76,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Setup MSVC build environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      # The Rust helpers (Cakapp-audio, Cakapp-system, Cakapp-mcp) are for Windows and Linux; a Mac's helpers are Swift.
       - name: Setup Rust toolchain
+        if: runner.os != 'macOS'
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.90.0'
@@ -113,20 +90,45 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Build native Rust helpers & Electron bundle
-        run: pnpm --filter @cakapp/app run build
-
-      - name: Verify non-stub native binaries
+      # native.mjs builds this computer's helpers into app/resources/bin: Rust + whisper-server on Windows and Linux,
+      # Swift (Cakapp-mac, Cakapp-audio, Cakapp-mcp) + whisper-server on a Mac.
+      - name: Build native helpers and the Electron bundle
+        shell: pwsh
         run: |
-          for f in Cakapp-audio Cakapp-system Cakapp-mcp whisper-server; do
-            p="app/resources/bin/$f"
-            test -s "$p" || { echo "Missing or empty binary: $p"; exit 1; }
+          if ($env:RUNNER_OS -eq 'Windows' -and -not $env:VULKAN_SDK) {
+            node app/scripts/native.mjs --cpu-only
+          } else {
+            node app/scripts/native.mjs
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --filter @cakapp/app exec electron-vite build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify the native helpers are real binaries
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) ext=".exe"; names="Cakapp-audio Cakapp-system Cakapp-mcp whisper-server" ;;
+            Linux)   ext="";     names="Cakapp-audio Cakapp-system Cakapp-mcp whisper-server" ;;
+            macOS)   ext="";     names="Cakapp-mac Cakapp-audio Cakapp-mcp whisper-server" ;;
+          esac
+          for n in $names; do
+            p="app/resources/bin/$n$ext"
+            test -s "$p" || { echo "Missing or empty helper: $p"; exit 1; }
             size=$(wc -c < "$p")
-            echo "$f -> $size bytes"
-            test "$size" -ge 10240 || { echo "Binary $f is too small ($size bytes)"; exit 1; }
+            echo "$n$ext -> $size bytes"
+            test "$size" -ge 10240 || { echo "Helper $n$ext is a stub ($size bytes)"; exit 1; }
           done
 
-      - name: Package & publish Linux AppImage
+      - name: Package and upload to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @cakapp/app exec electron-builder --linux --x64 --publish always
+          # never look for a signing certificate on this runner
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm --filter @cakapp/app exec electron-builder ${{ matrix.builder }} --publish always
+
+      - name: List what was built
+        if: always()
+        shell: bash
+        run: ls -lh app/dist | grep -E 'Cakapp|latest' || true

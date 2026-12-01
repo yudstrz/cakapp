@@ -10,7 +10,7 @@ const api: CakappApi = {
   platform: process.platform,
   os: platformOf(process.platform, process.env),
   capabilities: capabilities(platformOf(process.platform, process.env)),
-  fake: process.env.YOGURT_FAKE === '1',
+  fake: process.env.CAKAPP_FAKE === '1',
   auth: {
     state: () => ipcRenderer.invoke('auth:state'),
     signUp: (email, password, name) => ipcRenderer.invoke('auth:sign-up', email, password, name),
@@ -350,5 +350,3 @@ const api: CakappApi = {
   },
 }
 contextBridge.exposeInMainWorld('cakapp', api)
-// Keep window.yogurt alias for existing e2e tests and legacy preload callers.
-contextBridge.exposeInMainWorld('yogurt', api)

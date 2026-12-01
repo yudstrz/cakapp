@@ -64,7 +64,7 @@ let widget: ReturnType<typeof import('../src/main/widget').createWidget>
 beforeEach(async () => {
   vi.useFakeTimers()
   state.cursor = { x: 500, y: 400 }
-  vi.stubEnv('Cakapp_BACKGROUND', '0')
+  vi.stubEnv('CAKAPP_BACKGROUND', '0')
   vi.resetModules(); state.handlers.clear(); state.windows.length = 0
   state.notifications.length = 0; state.fake = false; state.stopPending = false; state.supported = true
   state.finished.mockReset().mockResolvedValue(); open.mockReset()
@@ -112,6 +112,19 @@ describe('floating recorder placement', () => {
   it('destroys a stopped pill at once elsewhere', () => {
     state.stop!({ id: 'meeting' })
     expect(win.dead).toBe(true)
+  })
+  it('follows the real cursor while pressed when the page sends no drag, and the release is not a click', () => {
+    const before = widget.snapshot().bounds!
+    send('widget:pressed', true)
+    state.cursor = { x: 450, y: 430 }
+    vi.advanceTimersByTime(60)
+    expect(widget.snapshot().bounds).toEqual(before) // the page gets a moment to drag first
+    vi.advanceTimersByTime(200)
+    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x - 50, y: before.y + 30 })
+    send('widget:pressed', false); send('widget:open')
+    expect(open).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(400); send('widget:open')
+    expect(open).toHaveBeenCalledOnce()
   })
   it('moves the surface and pill together and remembers the pill for the next meeting', () => {
     const before = widget.snapshot().bounds!, frame = win.getBounds()
@@ -359,7 +372,7 @@ describe('finished meeting notifications', () => {
   })
   it.each(['fake', 'background', 'unsupported'] as const)('does not deliver a native notification in %s mode', async (mode) => {
     if (mode === 'background') {
-      vi.stubEnv('Cakapp_BACKGROUND', '1'); vi.resetModules()
+      vi.stubEnv('CAKAPP_BACKGROUND', '1'); vi.resetModules()
       const { createWidget } = await import('../src/main/widget')
       widget = createWidget({ open, stop: vi.fn(), foreground: () => false, platform: 'darwin' })
       state.start!({ id: 'meeting', title: 'Review', startedAt: 0 })

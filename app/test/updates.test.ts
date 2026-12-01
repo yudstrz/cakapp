@@ -30,7 +30,7 @@ it('a preview build (unsigned, never released) never looks for new versions, on 
 })
 
 it('a preview build is told by its package.json; a release build or anything unreadable is not one', () => {
-  expect(isPreviewBuild(JSON.stringify({ name: 'Cakapp', CakappPreview: true }))).toBe(true)
+  expect(isPreviewBuild(JSON.stringify({ name: 'Cakapp', cakappPreview: true }))).toBe(true)
   expect(isPreviewBuild(JSON.stringify({ name: 'Cakapp' }))).toBe(false)
   expect(isPreviewBuild('')).toBe(false)
 })

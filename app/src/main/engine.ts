@@ -95,7 +95,7 @@ export class UtilityEngine implements Engine {
     const proc = utilityProcess.fork(this.workerPath, [], {
       serviceName: 'Cakapp Notes',
       stdio: ['ignore', 'ignore', 'pipe'],
-      ...(this.cpuOnly ? { env: { ...process.env, YOGURT_ENGINE_GPU: 'off' } } : {}),
+      ...(this.cpuOnly ? { env: { ...process.env, CAKAPP_ENGINE_GPU: 'off' } } : {}),
     })
     proc.stderr?.on('data', (chunk: Buffer | string) => {
       const text = String(chunk).trim()

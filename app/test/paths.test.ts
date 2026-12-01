@@ -4,11 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => { const app = { getPath: (name: string) => `/fake/${name}` }; return { app, default: { app } } })
 const { userDataDir, isFake } = await import('../src/main/paths')
 
-afterEach(() => { delete process.env.Cakapp_USER_DATA; delete process.env.Cakapp_FAKE })
+afterEach(() => { delete process.env.CAKAPP_USER_DATA; delete process.env.CAKAPP_FAKE })
 
 describe('userDataDir', () => {
   it('is the separate profile when one is set (tests)', () => {
-    process.env.Cakapp_USER_DATA = '/tmp/profile'
+    process.env.CAKAPP_USER_DATA = '/tmp/profile'
     expect(userDataDir()).toBe('/tmp/profile')
   })
   it('is a Cakapp folder in app data otherwise', () => {
@@ -17,9 +17,9 @@ describe('userDataDir', () => {
 })
 
 describe('isFake', () => {
-  it('is on only with Cakapp_FAKE=1', () => {
+  it('is on only with CAKAPP_FAKE=1', () => {
     expect(isFake()).toBe(false)
-    process.env.Cakapp_FAKE = '1'
+    process.env.CAKAPP_FAKE = '1'
     expect(isFake()).toBe(true)
   })
 })

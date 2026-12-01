@@ -164,13 +164,18 @@ export class SyncEngine {
         kind: 'meeting',
         meeting: {
           ...meeting,
-          updatedAt: meeting.updatedAt ?? meeting.endedAt ?? meeting.startedAt,
+          // the server wants whole milliseconds; some stored values carry a fraction
+          updatedAt: Math.round(meeting.updatedAt ?? meeting.endedAt ?? meeting.startedAt),
         },
         segments,
         notes,
       }),
     })
-    if (!resp.ok) return false
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => '')
+      console.warn(`[syncEngine] Server rejected meeting ${meeting.id}: HTTP ${resp.status} ${body.slice(0, 300)}`)
+      return false
+    }
 
     if (this.resolveAudio) {
       const audio = await Promise.resolve(this.resolveAudio(meeting.id)).catch(() => null)
@@ -190,6 +195,10 @@ export class SyncEngine {
       headers: { ...transport.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind: 'folder', folder }),
     })
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => '')
+      console.warn(`[syncEngine] Server rejected folder ${folder.id}: HTTP ${resp.status} ${body.slice(0, 300)}`)
+    }
     return resp.ok
   }
 

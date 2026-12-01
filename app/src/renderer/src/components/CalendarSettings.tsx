@@ -10,7 +10,7 @@ let expanded = false
 
 export function CalendarSettings({ connect = false }: { connect?: boolean } = {}) {
   // Windows and Linux: calendars are pasted calendar links, connected and removed here (and in the first run)
-  const link = !!globalThis.window?.yogurt?.capabilities?.calendarLink
+  const link = !!globalThis.window?.cakapp?.capabilities?.calendarLink
   const [view, setView] = useState<Awaited<ReturnType<typeof window.cakapp.calendar.list>>>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)

@@ -10,9 +10,9 @@ import { dirOf, language, t } from '../../../shared/i18n'
 import { keys } from '../keys'
 import { cornerLinks, cornerRows, knownRelease, newerRelease, restartState } from './cornerMenuModel'
 
-const seenKey = 'yogurt.corner-menu.opened-release'
+const seenKey = 'cakapp.corner-menu.opened-release'
 // Older builds saved the ready version here when the menu was opened.
-const downloadedKey = 'yogurt.corner-menu.noticed-update'
+const downloadedKey = 'cakapp.corner-menu.noticed-update'
 function readVersion(key: string) {
   try { return localStorage.getItem(key) } catch { return null }
 }

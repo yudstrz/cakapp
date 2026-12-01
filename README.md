@@ -20,7 +20,7 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 
 ## Download
 
-Cakapp is available for [Mac](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-mac-arm64.dmg), [Windows](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-windows-x64.exe) and [Linux](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-linux-x86_64.AppImage).
+Cakapp is available for [Mac](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-macos-arm64.dmg), [Windows](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-windows-x64.exe) and [Linux](https://github.com/yudstrz/cakapp/releases/latest/download/Cakapp-linux-x64.AppImage).
 
 ## What it does
 

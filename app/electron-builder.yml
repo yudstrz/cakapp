@@ -2,7 +2,8 @@ appId: com.cakapp.app
 productName: Cakapp
 copyright: Copyright © 2026 Maxy Academy
 # GitHub Releases: every v* tag builds Mac, Windows and Linux (.github/workflows/release.yml).
-# Fixed file names, so releases/latest/download/Cakapp-mac-arm64.dmg (and the Windows and Linux ones) point at the newest.
+# Fixed file names, so releases/latest/download/Cakapp-macos-arm64.dmg (and the Windows and Linux ones) point at the newest:
+# Cakapp-windows-x64.exe, Cakapp-linux-x64.AppImage, Cakapp-linux-x64.deb, Cakapp-macos-arm64.dmg.
 # Installed copies update from the same release (latest-mac.yml, latest.yml, latest-linux.yml; src/main/updates.ts).
 publish:
   provider: github
@@ -48,14 +49,14 @@ extraResources:
     to: Credits.html
 # Electron's switches a shipped app doesn't need, off so nobody can run it as plain Node or attach a debugger to it;
 # the app loads only from its own app.asar, checked against the hash in Info.plist.
-# Local debugging can enable the inspector with YOGURT_FUSES=0 in scripts/release-mac.sh.
+# Local debugging can enable the inspector with CAKAPP_FUSES=0 in scripts/release-mac.sh.
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
   onlyLoadAppFromAsar: true
   enableEmbeddedAsarIntegrityValidation: true
-# Linux: `yogurt` becomes a launcher that starts Electron on X11 on a Wayland desktop (build/linux-launcher.sh)
+# Linux: `cakapp` becomes a launcher that starts Electron on X11 on a Wayland desktop (build/linux-launcher.sh)
 afterPack: scripts/linux-launcher.cjs
 asarUnpack:
   # the notes model's engine loads native binaries; they can't run from inside the asar archive
@@ -74,7 +75,7 @@ mac:
     - "!**/node_modules/node-llama-cpp/templates/**"
     - "!**/node_modules/@node-llama-cpp/**/*.{lib,exp}"
     - "!**/node_modules/**/*.{map,d.ts,d.mts,d.cts,md,markdown}"
-  artifactName: Cakapp-mac-${arch}.${ext}
+  artifactName: Cakapp-macos-${arch}.${ext}
   target:
     - target: dmg
       arch: [arm64]
@@ -162,12 +163,17 @@ linux:
     - { from: resources/speed, to: speed }
     # the tray's colour icons (tray.ts; @2x next to them), a Mac uses its template tray.png
     - { from: resources, to: ., filter: ["tray-color*.png", "tray-recording*.png"] }
-  artifactName: Cakapp-linux-${arch}.${ext}
+  # x64 written out: ${arch} would say x86_64 in the AppImage's name and amd64 in the .deb's
+  artifactName: Cakapp-linux-x64.${ext}
+  # the .deb needs a maintainer; GitHub's no-reply address stands in for a personal one
+  maintainer: Maxy Academy <yudstrz@users.noreply.github.com>
   target:
     - target: AppImage
       arch: [x64]
+    - target: deb
+      arch: [x64]
   # Electron's app_id/WM_CLASS is desktopName minus .desktop: the installed file must use the same name, and
-  # StartupWMClass follows it. Without this the .desktop says StartupWMClass=Cakapp but the window is "yogurt".
+  # StartupWMClass follows it. Without this the .desktop says StartupWMClass=Cakapp but the window is "cakapp".
   syncDesktopName: true
   # one PNG per hicolor size: KDE's icon lookup ignores 1024x1024, which hicolor's index.theme doesn't declare
   icon: build/icons

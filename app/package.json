@@ -1,6 +1,6 @@
 {
   "name": "@cakapp/app",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",

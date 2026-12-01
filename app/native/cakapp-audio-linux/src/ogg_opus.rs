@@ -156,7 +156,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("yogurt-ogg-{}-{}", std::process::id(), crate::random_u32()));
+        let d = std::env::temp_dir().join(format!("cakapp-ogg-{}-{}", std::process::id(), crate::random_u32()));
         std::fs::create_dir_all(&d).unwrap();
         d.join(name)
     }

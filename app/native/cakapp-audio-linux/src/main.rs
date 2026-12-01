@@ -1,9 +1,9 @@
-// Yogurt's recorder on Linux: the microphone and the computer's sound (the default output's monitor) through
+// Cakapp's recorder on Linux: the microphone and the computer's sound (the default output's monitor) through
 // PulseAudio, which PipeWire answers too (pipewire-pulse). No echo cancelling and no voice processing: the call
-// app keeps the mic as it is. It speaks exactly what app/native/yogurt-audio (the Mac's) speaks:
-//   yogurt-audio record --dir DIR [--part N --start-ms X] [--mic UID] [--speech LOCALE]
-//   yogurt-audio join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING
-//   yogurt-audio speech-locales | speech-install LOCALE | mic-devices
+// app keeps the mic as it is. It speaks exactly what app/native/cakapp-audio (the Mac's) speaks:
+//   cakapp-audio record --dir DIR [--part N --start-ms X] [--mic UID] [--speech LOCALE]
+//   cakapp-audio join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING
+//   cakapp-audio speech-locales | speech-install LOCALE | mic-devices
 // Files are Ogg Opus (48 kHz mono, 20 kb/s): DIR/me.ogg and DIR/them.ogg, or me.N.ogg and them.N.ogg for part N,
 // on meeting time (gaps are silence). stdout: JSON lines; a pcm line is followed by n float32 little-endian samples:
 //   {"t":"pcm","track":"me"|"them","ms","n"}   {"t":"level","me","them"} 10 times a second
@@ -69,7 +69,7 @@ enum Msg {
     Audio { track: Tr, gen: u64, samples: Vec<f32>, arrived: f64 },
     Lost { track: Tr, gen: u64 },
     Cmd(String),
-    /// stdin closed (Yogurt quit or crashed) or stdout broke (Yogurt gone): keep what we have
+    /// stdin closed (Cakapp quit or crashed) or stdout broke (Cakapp gone): keep what we have
     End,
     Server(Change),
 }

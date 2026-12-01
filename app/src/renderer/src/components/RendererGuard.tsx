@@ -33,8 +33,8 @@ export function RendererFailureTest({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!window.cakapp.fake) return
     const fail = () => setFailed(true)
-    window.addEventListener('yogurt:renderer-fail', fail)
-    return () => window.removeEventListener('yogurt:renderer-fail', fail)
+    window.addEventListener('cakapp:renderer-fail', fail)
+    return () => window.removeEventListener('cakapp:renderer-fail', fail)
   }, [])
   if (failed) throw new Error('Renderer recovery test')
   return children

@@ -1,5 +1,5 @@
-//! `yogurt-system call-watch MS ID...` on Windows: who is in a call and who is talking, as the call app shows it through
-//! UI Automation, one JSON line per reading (the same shape as yogurt-mac's call-watch and Linux's calls.rs).
+//! `cakapp-system call-watch MS ID...` on Windows: who is in a call and who is talking, as the call app shows it through
+//! UI Automation, one JSON line per reading (the same shape as cakapp-mac's call-watch and Linux's calls.rs).
 //! UI Automation needs no permission. Chromium (Meet in Chrome or Edge, and the new Teams, which is Edge's WebView2)
 //! gives its page's elements with their DOM classes as ClassName; Zoom gives its own controls.
 
@@ -123,7 +123,7 @@ fn node(el: &IUIAutomationElement, depth: usize, budget: &mut i32) -> Value {
     Value::Object(n)
 }
 
-/// The watch: read the apps asked about every `every_ms`, until Yogurt closes stdin (or dies, which closes it too)
+/// The watch: read the apps asked about every `every_ms`, until Cakapp closes stdin (or dies, which closes it too)
 pub fn watch(every_ms: u64, ids: &[String]) -> ! {
     std::thread::spawn(|| {
         let mut sink = Vec::new();

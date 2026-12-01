@@ -1,8 +1,8 @@
-// Yogurt's recorder: the microphone (AVAudioEngine, shared with the call app: no voice processing, which silenced
-// Zoom's mic) and the computer's sound (a Core Audio process tap on every process except Yogurt,
-// macOS 14.2+; the audio-capture permission needs 14.4). Yogurt never joins the call.
-//   yogurt-audio record --dir DIR [--part N --start-ms X] [--mic UID]
-//   yogurt-audio join --dir DIR
+// Cakapp's recorder: the microphone (AVAudioEngine, shared with the call app: no voice processing, which silenced
+// Zoom's mic) and the computer's sound (a Core Audio process tap on every process except Cakapp,
+// macOS 14.2+; the audio-capture permission needs 14.4). Cakapp never joins the call.
+//   cakapp-audio record --dir DIR [--part N --start-ms X] [--mic UID]
+//   cakapp-audio join --dir DIR
 // A restart after a crash is part N (N >= 1) and carries on at meeting time X: it writes DIR/me.N.m4a and DIR/them.N.m4a,
 // whose file time starts at X, and its pcm ms continue from X. Existing parts are never deleted.
 // join stitches me.m4a, me.1.m4a, ... (and them) into one me.m4a and one them.m4a on meeting time (silence in the gaps),
@@ -15,7 +15,7 @@
 //   {"t":"warn","code":"no-system-audio"|"device-changed"|"no-mic"|"mic-gone"}   mic-gone: the chosen mic went away, back to the Mac's own
 //   {"t":"mic","uid":string|null,"name":string|null}   the mic recording now, after each start: uid null is Auto (the Mac's default input)
 //   {"t":"speech","track":"me"|"them","final":bool,"startMs","endMs","text","words":[{"text","startMs","endMs"}]}  Apple's on-device speech (record --speech LOCALE, macOS 26)
-// yogurt-audio speech-locales → {"available","supported":[bcp47],"installed":[bcp47]}; speech-install LOCALE → {"installed":bool}
+// cakapp-audio speech-locales → {"available","supported":[bcp47],"installed":[bcp47]}; speech-install LOCALE → {"installed":bool}
 // stdin: pause, resume, stop (end of input also stops), mic UID or mic auto (switch without stopping). Problems go to stderr.
 import AVFoundation
 import Speech
@@ -31,9 +31,9 @@ func fail(_ s: String) -> Never { log(s); exit(1) }
 
 // MARK: output
 
-let outQ = DispatchQueue(label: "yogurt.out")
+let outQ = DispatchQueue(label: "cakapp.out")
 /// all audio work runs here, so tracks, pause and rebuilds never race
-let work = DispatchQueue(label: "yogurt.work")
+let work = DispatchQueue(label: "cakapp.work")
 let started = Date()
 let args = CommandLine.arguments
 /// this run's part of the meeting's files (0: the first) and the meeting time it starts at
@@ -60,7 +60,7 @@ func send(_ obj: [String: Any], payload: Data? = nil) {
   var d = try! JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
   d.append(10)
   if let payload { d.append(payload) }
-  // Yogurt gone: finish the files and leave
+  // Cakapp gone: finish the files and leave
   outQ.async { if !writeAll(d) { work.async { recorder.finish() } } }
 }
 
@@ -281,8 +281,8 @@ func parentPid(_ pid: pid_t) -> pid_t {
   return info.kp_eproc.e_ppid
 }
 
-/// Yogurt's own sound is left out: this helper, the app that started it, and the app's other helpers (Chromium plays sound from one)
-func yogurtProcesses() -> [AudioObjectID] {
+/// Cakapp's own sound is left out: this helper, the app that started it, and the app's other helpers (Chromium plays sound from one)
+func cakappProcesses() -> [AudioObjectID] {
   let me = getpid(), app = getppid()
   var out = Set<AudioObjectID>()
   if let o = processObject(pid: me) { out.insert(o) }
@@ -312,7 +312,7 @@ func defaultInput() -> AudioObjectID? {
   guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &dev) == noErr, dev != kAudioObjectUnknown else { return nil }
   return dev
 }
-/// The microphone with this UID, if it is on the Mac now and could be its input (the same test as yogurt-mac's list)
+/// The microphone with this UID, if it is on the Mac now and could be its input (the same test as cakapp-mac's list)
 func micDevice(uid: String) -> AudioObjectID? {
   var a = address(kAudioHardwarePropertyTranslateUIDToDevice)
   var cf = uid as CFString
@@ -364,9 +364,9 @@ final class SystemAudio {
   }
 
   func start() -> Bool {
-    let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: yogurtProcesses())
+    let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: cakappProcesses())
     desc.uuid = UUID()
-    desc.name = "Yogurt"
+    desc.name = "Cakapp"
     desc.isPrivate = true
     desc.muteBehavior = .unmuted
     var err = AudioHardwareCreateProcessTap(desc, &tap)
@@ -380,7 +380,7 @@ final class SystemAudio {
     // A device with only the tap in it never runs, and with tap auto-start it only runs while something plays.
     guard let outUID = defaultOutputUID() else { log("no output device"); stop(); return false }
     let dict: [String: Any] = [
-      kAudioAggregateDeviceNameKey: "Yogurt", kAudioAggregateDeviceUIDKey: UUID().uuidString,
+      kAudioAggregateDeviceNameKey: "Cakapp", kAudioAggregateDeviceUIDKey: UUID().uuidString,
       kAudioAggregateDeviceMainSubDeviceKey: outUID, kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outUID]],
       kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: false,
       kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]],
@@ -451,7 +451,7 @@ final class Mic {
   func start() -> Bool {
     let e = AVAudioEngine()
     let input = e.inputNode
-    // No voice processing: with it on, the call app on the same mic (Zoom) got near silence until Yogurt stopped.
+    // No voice processing: with it on, the call app on the same mic (Zoom) got near silence until Cakapp stopped.
     // The call coming out of the speakers is caught after the fact instead (echoDetect.ts, echo.ts).
     if let d = device, !choose(d, on: input) { device = nil }
     guard tap(e) else { return false }
@@ -667,7 +667,7 @@ func speechLocale(_ wanted: String, in list: [Locale]) -> Locale? {
 
 // MARK: recorder
 
-let testing = ProcessInfo.processInfo.environment["YOGURT_AUDIO_TEST"] == "1"
+let testing = ProcessInfo.processInfo.environment["CAKAPP_AUDIO_TEST"] == "1"
 
 final class Recorder {
   let me: Track, them: Track
@@ -850,7 +850,7 @@ final class Recorder {
     case "resume": paused = false; me.resync(); them.resync()
     case "stop": finish()
     case _ where c.hasPrefix("mic "): chooseMic(String(c.dropFirst(4)).trimmingCharacters(in: .whitespaces))
-    // local measurements only (YOGURT_AUDIO_TEST=1): the engine stopped as a configuration change stops it, then
+    // local measurements only (CAKAPP_AUDIO_TEST=1): the engine stopped as a configuration change stops it, then
     // brought back the way an output switch now does (restart) or used to (rebuild)
     case "test-mic-restart" where testing: work.async { self.mic.engine?.stop(); self.restartMic() }
     case "test-mic-rebuild" where testing: work.async { self.mic.engine?.stop(); self.rebuildMic() }
@@ -1086,7 +1086,7 @@ func argValue(_ name: String) -> String? {
 // CI-only writer probe: feed committed audio through the real recording Track in paced 100 ms chunks.
 // It opens no devices and waits before finishWriting, so a test can inspect/kill a genuinely unfinished file.
 if args.count >= 2, args[1] == "writer-probe" {
-  guard testing, let output = argValue("--dir"), let mic = argValue("--me"), let call = argValue("--them") else { fail("writer-probe requires YOGURT_AUDIO_TEST=1 and fixture paths") }
+  guard testing, let output = argValue("--dir"), let mic = argValue("--me"), let call = argValue("--them") else { fail("writer-probe requires CAKAPP_AUDIO_TEST=1 and fixture paths") }
   let dir = URL(fileURLWithPath: output)
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   var sources: [(AVAudioFile, Track)] = []
@@ -1135,7 +1135,7 @@ if args.count >= 3, args[1] == "decode" {
   let out = FileHandle.standardOutput
   while let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 48000), (try? f.read(into: b)) != nil, b.frameLength > 0 {
     autoreleasepool {
-      // the reader gone (Yogurt quit or gave up): stop quietly
+      // the reader gone (Cakapp quit or gave up): stop quietly
       if let m = convert(conv, b), m.frameLength > 0, (try? out.write(contentsOf: Data(bytes: m.floatChannelData![0], count: Int(m.frameLength) * MemoryLayout<Float>.size))) == nil { exit(0) }
     }
   }
@@ -1230,7 +1230,7 @@ if args.count >= 2, args[1] == "speech-locales" || args[1] == "speech-install" {
   #endif
 }
 guard args.count >= 4, (args[1] == "record" || args[1] == "join" || args[1] == "inspect" || args[1] == "compact"), let dirArg = argValue("--dir") else {
-  fail("usage: yogurt-audio record --dir DIR [--part N --start-ms X] [--speech LOCALE] | join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING | speech-locales | speech-install LOCALE")
+  fail("usage: cakapp-audio record --dir DIR [--part N --start-ms X] [--speech LOCALE] | join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING | speech-locales | speech-install LOCALE")
 }
 let dir = URL(fileURLWithPath: dirArg)
 if args[1] == "inspect" { inspectAudio(dir); exit(0) }
@@ -1254,7 +1254,7 @@ case .notDetermined:
   s.wait()
   if !ok { send(["t": "warn", "code": "no-mic"]) }
 case .denied, .restricted:
-  log("no microphone access: allow Yogurt in System Settings, Privacy & Security, Microphone")
+  log("no microphone access: allow Cakapp in System Settings, Privacy & Security, Microphone")
   send(["t": "warn", "code": "no-mic"])
 default: break
 }
@@ -1267,7 +1267,7 @@ Thread.detachNewThread {
     let c = line.trimmingCharacters(in: .whitespaces)
     if !c.isEmpty { work.async { recorder.command(c) } }
   }
-  // Yogurt closed the pipe (quit or crashed): keep what we have
+  // Cakapp closed the pipe (quit or crashed): keep what we have
   work.async { recorder.finish() }
 }
 

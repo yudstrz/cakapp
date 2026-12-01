@@ -27,7 +27,7 @@ export function pcLoginOnStart(wanted: boolean | undefined, on: boolean): 'regis
 
 /** Linux: the XDG autostart entry (GNOME, KDE and the rest read ~/.config/autostart) */
 export const autostartFile = (env: Record<string, string | undefined>, home: string): string =>
-  posix.join(env.XDG_CONFIG_HOME || posix.join(home, '.config'), 'autostart', 'yogurt.desktop')
+  posix.join(env.XDG_CONFIG_HOME || posix.join(home, '.config'), 'autostart', 'cakapp.desktop')
 
 /** The entry: the AppImage, quoted the Desktop Entry way (any path, spaces and % included), started hidden */
 export function autostartEntry(appImage: string): string {

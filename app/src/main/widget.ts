@@ -11,7 +11,7 @@ import { isFake } from './paths'
 import { t, onLanguage } from '../shared/i18n'
 import { widgetLayout, widgetDragLayout, widgetRestLayout, widgetContains, type WidgetSurface, type WidgetLayout } from '../shared/widgetMorph'
 
-const BACKGROUND = process.env.YOGURT_BACKGROUND === '1'
+const BACKGROUND = process.env.CAKAPP_BACKGROUND === '1'
 const FIRST_W = 127, FIRST_H = 42
 
 /** Remembered while Cakapp runs, including the next meeting and temporary warning cards. */
@@ -104,7 +104,27 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
   const poll = () => {
     clearTimeout(pointerTimer)
     if (!shown || BACKGROUND || !win || win.isDestroyed()) return
-    pointerTimer = setTimeout(poll, hitTest() || pressed ? 16 : 250)
+    const over = hitTest()
+    followCursor()
+    pointerTimer = setTimeout(poll, over || pressed ? 16 : 250)
+  }
+  // While pressed the window follows the real cursor from here whenever the page stops sending its own drag
+  // ('widget:drag'), so a drag survives the page losing its pointer events. Tests (BACKGROUND) have no real cursor.
+  let pressAt: { x: number; y: number } | null = null, dragMoved = false, pageDragAt = 0, movingSince = 0
+  const followCursor = () => {
+    if (!pressed || !pressAt || BACKGROUND) return
+    const c = screen.getCursorScreenPoint()
+    if (Date.now() - pageDragAt < 120) { pressAt = c; movingSince = 0; return } // the page is dragging; stay out of its way
+    if (!dragMoved) {
+      if (Math.max(Math.abs(c.x - pressAt.x), Math.abs(c.y - pressAt.y)) < 4) { movingSince = 0; return }
+      // give the page's own drag a moment to start, or the first stretch would be applied twice
+      movingSince ||= Date.now()
+      if (Date.now() - movingSince < 120) return
+    }
+    dragMoved = true
+    const dx = c.x - pressAt.x, dy = c.y - pressAt.y
+    pressAt = c
+    if (dx || dy) dragBy(dx, dy)
   }
   const place = (next?: WidgetLayout) => {
     if (!win || win.isDestroyed()) return
@@ -214,7 +234,7 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
   ipcMain.handle('widget:state', () => model.view(Date.now()))
   ipcMain.on('widget:open', () => {
     const id = model.meetingId
-    if (!id) return
+    if (!id || dragMoved) return // the release of a drag is not a click
     shown = false
     clearTimeout(pointerTimer); pressed = false
     if (win && !win.isDestroyed()) { win.webContents.send('widget:reset'); hitTest(); win.hide() }
@@ -232,10 +252,18 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
   })
   ipcMain.on('widget:pressed', (e, value: unknown) => {
     if (!win || win.isDestroyed() || e.sender !== win.webContents || typeof value !== 'boolean') return
-    pressed = value; poll()
+    pressed = value
+    if (value) { pressAt = screen.getCursorScreenPoint(); dragMoved = false; movingSince = 0 }
+    else { pressAt = null; setTimeout(() => { dragMoved = false }, 300) } // outlives the release's click
+    poll()
   })
   ipcMain.on('widget:drag', (e, dx: unknown, dy: unknown) => {
     if (!win || win.isDestroyed() || e.sender !== win.webContents || typeof dx !== 'number' || typeof dy !== 'number' || !Number.isFinite(dx) || !Number.isFinite(dy)) return
+    pageDragAt = Date.now()
+    dragBy(dx, dy)
+  })
+  const dragBy = (dx: number, dy: number) => {
+    if (!win || win.isDestroyed()) return
     const from = dragPosition ?? pill
     const x = from.x + dx, y = from.y + dy
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
@@ -253,7 +281,7 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
     win.setBounds(layout.bounds)
     win.webContents.send('widget:layout', layout)
     hitTest()
-  })
+  }
   ipcMain.on('widget:drag-end', (e) => {
     if (!win || win.isDestroyed() || e.sender !== win.webContents) return
     if (dragPosition) {
