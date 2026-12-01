@@ -1,0 +1,4 @@
+# scripts and patches run on macOS and Linux: a CRLF from a Windows checkout breaks them ("set: -" invalid option)
+*.sh text eol=lf
+*.py text eol=lf
+app/native/*.patch text eol=lf

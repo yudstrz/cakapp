@@ -8,11 +8,11 @@ const main = join(import.meta.dirname, '../out/main/index.js')
 const zoom = { bundleId: 'us.zoom.xos', name: 'zoom.us' }
 type Snap = { visible: boolean; view: { kind: string; note: { text: string } | null; crashed: boolean } | null; notice: { title: string; body: string; meetingId: string } | null; bounds: { x: number; y: number; width: number; height: number } | null; workArea: { x: number; y: number; width: number; height: number } }
 
-async function launch(settings?: object) {
+async function launch(settings?: object, env: Record<string, string> = {}) {
   const userData = mkdtempSync(join(tmpdir(), 'cakapp-e2e-'))
   if (settings) writeFileSync(join(userData, 'settings.json'), JSON.stringify(settings))
   // These tests control foreground/background explicitly instead of competing for native focus.
-  const app = await electron.launch({ args: [main], env: { ...process.env, CAKAPP_BACKGROUND: '1', CAKAPP_FAKE: '1', CAKAPP_USER_DATA: userData } })
+  const app = await electron.launch({ args: [main], env: { ...process.env, CAKAPP_BACKGROUND: '1', CAKAPP_FAKE: '1', CAKAPP_USER_DATA: userData, ...env } })
   // the config's actionTimeout never reaches Electron's windows: without this a click that can't land waits out the
   // whole test, and the stuck app then holds up the worker's teardown too (how "pause says Paused" failed once)
   app.context().setDefaultTimeout(15_000)
@@ -66,8 +66,8 @@ test('the widget is a compact horizontal recorder with one live wave and no exte
     await expect(w.getByTestId('logo')).toBeVisible()
     for (const colorScheme of ['light', 'dark'] as const) {
       await w.emulateMedia({ colorScheme })
-      const accent = colorScheme === 'dark' ? 'rgb(183, 128, 255)' : 'rgb(111, 0, 255)'
-      await expect(w.getByTestId('logo').locator('path')).toHaveCSS('fill', accent)
+      const accent = colorScheme === 'dark' ? 'rgb(96, 165, 250)' : 'rgb(29, 78, 216)'
+      await expect(w.getByTestId('logo').locator('path')).toHaveCSS('stroke', accent)
       await expect(w.getByTestId('widget-wave')).toHaveCSS('color', accent)
     }
   } finally { await app.close() }
@@ -244,7 +244,8 @@ test('a helper that dies is restarted with a hiccup note; a crash loop (a third 
 })
 
 test('hints retain both unavailable recording inputs', async () => {
-  const { app, page } = await launch()
+  // these are the Mac's words; Windows and Linux say other things
+  const { app, page } = await launch(undefined, { CAKAPP_FAKE_PLATFORM: 'darwin' })
   try {
     const w = await record(app, page)
     const before = (await snap(app)).bounds!
@@ -418,7 +419,7 @@ test('hover transcript shows a readable conversation and keeps your place when n
           overflow: el.scrollWidth - el.clientWidth,
         }
       })
-      expect(spacing.edge).toBe(4) // the body has a 4px inset
+      expect(spacing.edge).toBeCloseTo(4, 1) // the body has a 4px inset (a scaled display makes it 3.9999)
       expect(spacing.bubbleGap).toBeLessThanOrEqual(8) // 4px scrollbar and 4px breathing room
       expect(spacing.overflow).toBe(0)
       await log.hover()

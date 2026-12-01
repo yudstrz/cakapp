@@ -1,12 +1,12 @@
 import { openFromCorner } from './cornerNavigation'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
-const helper = join(import.meta.dirname, '../resources/bin/Cakapp-mcp')
+const helper = join(import.meta.dirname, '../resources/bin/Cakapp-mcp' + (process.platform === 'win32' ? '.exe' : ''))
 
 const fake = <T>(app: ElectronApplication, fn: string, arg?: unknown): Promise<T> =>
   app.evaluate((_e, [fn, arg]) => (globalThis as unknown as Record<string, Record<string, (a?: unknown) => unknown>>).__fake__[fn as string](arg), [fn, arg] as const) as Promise<T>
@@ -32,6 +32,8 @@ function aiApp(userData: string) {
 }
 
 test('an AI app on this Mac reads meetings through cakapp-mcp only once Settings allows it, and Settings shows it connected', async () => {
+  // a local checkout can hold an empty stand-in for the helper until native.mjs builds it; CI always builds the real one
+  test.skip(!(() => { try { return statSync(helper).size > 0 } catch { return false } })(), 'the cakapp-mcp helper is not built here')
   const userData = mkdtempSync(join(tmpdir(), 'cakapp-mcp-'))
   const app = await electron.launch({ args: [main], env: { ...process.env, CAKAPP_FAKE: '1', CAKAPP_USER_DATA: userData } })
   const page = await app.firstWindow()
@@ -52,7 +54,7 @@ test('an AI app on this Mac reads meetings through cakapp-mcp only once Settings
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('ai-apps-clients')).toHaveText('Connected apps · Test client')
-    await expect(page.getByTestId('ai-apps-command')).toHaveValue(/Cakapp-mcp$/)
+    await expect(page.getByTestId('ai-apps-command')).toHaveValue(/Cakapp-mcp(\.exe)?"?$/)
     await expect(page.getByTestId('ai-apps-claude')).toHaveCount(0)
     await expect(page.getByTestId('ai-apps')).toContainText('Copy this command and add it as a local MCP server in your AI app.')
     await page.evaluate(() => {

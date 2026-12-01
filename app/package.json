@@ -1,6 +1,6 @@
 {
   "name": "@cakapp/app",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -61,5 +61,6 @@
   "desktopName": "cakapp.desktop",
   "description": "Cakapp AI Note Taker",
   "author": "Maxy Academy",
+  "homepage": "https://maxy.academy",
   "license": "MIT"
 }

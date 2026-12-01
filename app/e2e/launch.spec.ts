@@ -2,7 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MARK } from '../src/shared/logo'
+import { C_ARC, MARK } from '../src/shared/logo'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
 
@@ -32,11 +32,11 @@ test('@everywhere shows the Cakapp mark at launch and on the sidebar menu button
 
     await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
     await expect(launch).toHaveCount(0)
-    const sidebar = page.getByRole('complementary', { name: 'Main navigation', exact: true })
-    const button = sidebar.getByRole('button', { name: 'Help and settings', exact: true })
+    // the menu sits beside the navigation landmark, not inside it
+    const button = page.getByTestId('corner-menu-button')
     await expect(button).toBeVisible()
     const cornerMark = button.locator('svg path')
     await expect(cornerMark).toBeVisible()
-    await expect(cornerMark).toHaveAttribute('d', MARK)
+    await expect(cornerMark.first()).toHaveAttribute('d', C_ARC)
   } finally { await app.close() }
 })
