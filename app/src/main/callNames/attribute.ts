@@ -27,22 +27,28 @@ export const HOLD_MS = 2000
 const MOST = 0.5
 
 const norm = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase()
+/** Canonical key that matches "Okafor, Riley" with "Riley Okafor". */
+const nameKey = (s: string): string => {
+  const n = norm(s)
+  const parts = n.split(',').map((p) => p.trim()).filter(Boolean)
+  return parts.length === 2 ? `${parts[1]} ${parts[0]}` : n
+}
 
 type Opts = { /** the person's own name in Settings, and the Mac's: never a name for the other side */ myNames?: string[] }
 
 const isMe = (name: string, s: CallSample, o: Opts) => {
-  const n = norm(name)
-  return (s.me != null && norm(s.me) === n) || (o.myNames ?? []).some((m) => m && norm(m) === n)
+  const n = nameKey(name)
+  return (s.me != null && nameKey(s.me) === n) || (o.myNames ?? []).some((m) => m && nameKey(m) === n)
 }
 
 /** who the other side was at one reading, or null when it can't be told */
 function whoAt(s: CallSample, o: Opts): string | null {
   if (s.ok === false) return null
-  const people = [...new Map(s.participants.map((p) => [norm(p), p])).values()]
-  const roster = new Set(people.map(norm))
+  const people = [...new Map(s.participants.map((p) => [nameKey(p), p])).values()]
+  const roster = new Set(people.map(nameKey))
   // A floating speaker tile can name someone before (or after) the roster refreshes. In that case this is not
   // evidence of a two-person call, so do not assign their speech to the one other roster entry.
-  const speakerOutsideRoster = s.speaking.some((p) => !isMe(p, s, o) && !roster.has(norm(p)))
+  const speakerOutsideRoster = s.speaking.some((p) => !isMe(p, s, o) && !roster.has(nameKey(p)))
   // one other person in the call: the call's sound can only be them, whoever the app marks.
   // Never treat 2 visible video tiles in a larger call (callCount > 2) as 1:1 (#83).
   if (people.length === 2 && !speakerOutsideRoster && !(s.callCount && s.callCount > 2)) {
@@ -83,8 +89,8 @@ export function nameFor(span: { startMs: number; endMs: number }, samples: CallS
 /** Everyone seen in the call but the person using Cakapp, each once, in the order first seen */
 export function othersIn(samples: CallSample[], o: Opts = {}): string[] {
   const out = new Map<string, string>()
-  for (const s of samples) for (const p of s.participants) if (!isMe(p, s, o) && !out.has(norm(p))) out.set(norm(p), p)
+  for (const s of samples) for (const p of s.participants) if (!isMe(p, s, o) && !out.has(nameKey(p))) out.set(nameKey(p), p)
   // someone marked "me" in a later reading is never one of the others
-  const me = new Set(samples.flatMap((s) => (s.me ? [norm(s.me)] : [])))
+  const me = new Set(samples.flatMap((s) => (s.me ? [nameKey(s.me)] : [])))
   return [...out].filter(([k]) => !me.has(k)).map(([, v]) => v)
 }

@@ -4,6 +4,7 @@ import { t } from '../shared/i18n'
 export { formatElapsed } from '../shared/wave'
 
 const HICCUP_MS = 4000
+const TRANSCRIBE_HINT_MS = 5000
 
 /** What the recording widget shows, as plain state with time passed in so it can be tested */
 export class WidgetModel {
@@ -20,6 +21,7 @@ export class WidgetModel {
   private missingAudio = new Set<'mic' | 'systemAudio'>()
   /** transcription trouble; the recorder's hints come first */
   private textHint: TranscribeWarn | null = null
+  private textHintUntil = 0
   private hiccupUntil = 0
   private crashed = false
   private savePending = false
@@ -30,15 +32,18 @@ export class WidgetModel {
 
   start(m: { id: string; title: string; startedAt: number }) {
     this.m = m; this.kind = 'recording'
-    this.missingAudio.clear(); this.textHint = null; this.hiccupUntil = 0; this.crashed = false; this.savePending = false
+    this.missingAudio.clear(); this.textHint = null; this.textHintUntil = 0; this.hiccupUntil = 0; this.crashed = false; this.savePending = false
     this.pausedAt = null; this.pausedMs = 0; this.byCall = false
   }
   get meetingId(): string | null { return this.m?.id ?? null }
   /** a new title for the meeting shown; true when it changed */
   retitle(title: string): boolean { if (!this.m || this.m.title === title) return false; this.m = { ...this.m, title }; return true }
-  warn(code: WarnCode | TranscribeWarn) {
+  warn(code: WarnCode | TranscribeWarn, now = Date.now()) {
     if (code === 'no-system-audio' || code === 'no-mic') this.missingAudio.add(code === 'no-mic' ? 'mic' : 'systemAudio')
-    else if (code === 'transcribe-failed' || code === 'no-speech-model' || code === 'falling-behind') this.textHint = code
+    else if (code === 'transcribe-failed' || code === 'no-speech-model' || code === 'falling-behind') {
+      this.textHint = code
+      this.textHintUntil = now + TRANSCRIBE_HINT_MS
+    }
   }
   /** the helper was restarted: it records again */
   hiccup(now: number) { this.hiccupUntil = now + HICCUP_MS }
@@ -68,9 +73,9 @@ export class WidgetModel {
       else if (this.missingAudio.size === 2) note = { tone: 'hint', code: 'no-mic', missingAudio: ['mic', 'systemAudio'], text: this.mac ? t("Cakapp can't hear your microphone or the call. Turn on microphone and call audio in System Settings.") : this.noMic() }
       else if (this.missingAudio.has('mic')) note = { tone: 'hint', code: 'no-mic', text: this.mac ? t("Cakapp can't hear your mic. Allow it in System Settings.") : this.noMic() }
       else if (this.missingAudio.has('systemAudio')) note = { tone: 'hint', code: 'no-system-audio', text: this.mac ? t("Cakapp can't hear the call audio. Allow it in System Settings.") : t("Cakapp can't hear the call audio on this computer.") }
-      else if (this.textHint === 'transcribe-failed') note = { tone: 'hint', text: t("Some of this meeting couldn't be transcribed.") }
-      else if (this.textHint === 'no-speech-model') note = { tone: 'hint', text: t("The speech model isn't ready yet, so only audio is being saved.") }
-      else if (this.textHint === 'falling-behind') note = { tone: 'hint', text: t('Cakapp is falling behind. Some lines may be missing.') }
+      else if (now < this.textHintUntil && this.textHint === 'transcribe-failed') note = { tone: 'hint', text: t("Some of this meeting couldn't be transcribed.") }
+      else if (now < this.textHintUntil && this.textHint === 'no-speech-model') note = { tone: 'hint', text: t("The speech model isn't ready yet, so only audio is being saved.") }
+      else if (now < this.textHintUntil && this.textHint === 'falling-behind') note = { tone: 'hint', text: t('Cakapp is falling behind. Some lines may be missing.') }
     }
     else if (this.savePending) note = { tone: 'hint', text: t('Recording stopped. Open Cakapp to finish saving.') }
     return {

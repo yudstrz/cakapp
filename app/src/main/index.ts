@@ -19,6 +19,7 @@ import { isAppRoute } from '../shared/routes'
 import { resumesNote } from '../shared/agendaNote'
 import { relaunchOptions, stripAppImageEnv } from './relaunch'
 import { capabilities, micListHelper, platformOf, supportedKinds } from '../shared/platform'
+import { findMissingVcRuntimeDlls, VC_REDIST_URL } from './vcRuntime'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, screen, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -605,6 +606,21 @@ function startDetection() {
 if (singleInstance) app.whenReady().then(() => {
   setupBetterAuthMain(() => win)
   console.info('APP', `trusting ${systemCerts} certificates from the system on top of the built-in ones`)
+  if (!BACKGROUND && !isFake()) {
+    const missingVc = findMissingVcRuntimeDlls()
+    if (missingVc.length) {
+      console.warn('APP', `missing Visual C++ runtime DLLs (${missingVc.join(', ')}); local notes model may fail to load`)
+      void dialog.showMessageBox({
+        type: 'warning',
+        title: 'Visual C++ Runtime diperlukan',
+        message: 'Cakapp membutuhkan Microsoft Visual C++ Redistributable (x64) agar catatan rapat lokal dapat ditulis.',
+        detail: `DLL tidak ditemukan: ${missingVc.join(', ')}`,
+        buttons: ['Unduh & Pasang', 'Nanti'],
+        defaultId: 0,
+        cancelId: 1,
+      }).then(({ response }) => { if (response === 0) void shell.openExternal(VC_REDIST_URL) }).catch(() => {})
+    }
+  }
   // Local Electron launches need the same Dock icon as the packaged application.
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png'))
   const settings = loadSettings(join(userDataDir(), 'settings.json'))
@@ -657,6 +673,8 @@ if (singleInstance) app.whenReady().then(() => {
       const res = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
       return res.canceled || !res.filePaths[0] ? null : res.filePaths[0]
     },
+    openFolder: async (dir) => { await shell.openPath(dir) },
+    syncMarkdownBackup: () => syncMarkdownAll(),
     // never mid-meeting: quitting would end the recording
     relaunch: () => {
       if (activeMeeting()) return false
@@ -813,7 +831,7 @@ if (singleInstance) app.whenReady().then(() => {
   // first run: the notes model lands after recording already works; jobs wait in the queue for it
   // the embedding model (meaning search across meetings) runs in the same worker and is let go with the notes model
   const embedder = createEmbedder({ engine, modelPath: () => setup.installed()?.embed, id: bundledCatalog.embedding.id, dims: bundledCatalog.embedding.dims })
-  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: () => { void model.unload().catch(e => console.error('letting the notes model go failed', e)); void embedder.unload() }, modelReady: () => isCloudAiAvailable() || !!setup.notesPath() })
+  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, deferReadahead: platform !== 'darwin' && os.availableParallelism() < 4, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: () => { void model.unload().catch(e => console.error('letting the notes model go failed', e)); void embedder.unload() }, modelReady: () => isCloudAiAvailable() || !!setup.notesPath() })
   ipcMain.handle('setup:remove-upgrade', () => setup.removeUpgrade(remove => queue.enqueue(async () => {
     await model.unload()
     remove()
@@ -899,6 +917,8 @@ if (singleInstance) app.whenReady().then(() => {
     store,
     userId: getUserId,
     includeCredit: () => includesRecordingCredit(loadSettings(settingsFile)),
+    meetingsDir: join(userDataDir(), 'meetings'),
+    includeAudio: () => loadSettings(settingsFile).markdownBackupAudio === true,
   })
   syncMarkdownAll = markdownBackup.syncAll
   pushMeetingSafe = (id) => { markdownBackup.schedule(id); void syncEngine.pushMeeting(id).catch(err => console.warn('[syncEngine] push meeting failed:', err)) }
@@ -959,7 +979,7 @@ if (singleInstance) app.whenReady().then(() => {
     try {
       await Promise.race([
         Promise.all([recordingFinished(id), transcriptFinished(id), callNames.finished(id), analysis.settled]),
-        new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Previous recording is still finishing')), 30_000) }),
+        new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Previous recording is still finishing')), 5 * 60_000) }),
       ])
       clearTimeout(timer)
       await rejoined

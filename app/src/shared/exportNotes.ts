@@ -146,7 +146,7 @@ export function transcriptDoc(lines: Segment[], o: { gap?: boolean } = {}): PMNo
 // ---------- file ----------
 
 /** The Markdown file: title, date and a link to Cakapp, people, the notes, then the transcript with names */
-export function toMarkdownFile(meeting: Meeting, notes: string, segments: Segment[], includeCredit = true): string {
+export function toMarkdownFile(meeting: Meeting, notes: string, segments: Segment[], includeCredit = true, audioLinks: Array<{ label: string; href: string }> = []): string {
   const when = new Date(meeting.startedAt).toLocaleString(language(), { dateStyle: 'long', timeStyle: 'short' })
   const title = meeting.title.replace(/\s+/g, ' ').trim()
   // a small credit on the date line: whoever the file is shared with can find the app
@@ -154,6 +154,7 @@ export function toMarkdownFile(meeting: Meeting, notes: string, segments: Segmen
   const head = [`# ${escapeText(title)}`, '', dateLine]
   const people = meeting.attendees.map((a) => a.name.trim()).filter(Boolean)
   if (people.length) head.push('', t('With: {names}', { names: people.join(', ') }))
+  if (audioLinks.length) head.push('', `${t('Recording')}: ${audioLinks.map((a) => `[${escapeText(a.label)}](${a.href})`).join(' · ')}`)
   const body = notes.replace(/<\/?mine>/g, '').trim()
   const out = [head.join('\n')]
   if (body) out.push(body)

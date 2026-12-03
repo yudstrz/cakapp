@@ -66,6 +66,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   modelsDir?: string
   /** continuous per-meeting Markdown export folder (Obsidian, Dropbox, Google Drive); off when omitted */
   markdownBackupDir?: string
+  /** copy finished meeting audio into the Markdown backup folder with links in each note */
+  markdownBackupAudio?: boolean
+  /** Improved Ask (beta): show step-by-step search trace in Ask; off by default */
+  improvedAsk?: boolean
   /** new versions download by themselves; on unless turned off */
   autoUpdate?: boolean }
 

@@ -164,11 +164,12 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   // the recorder's hints (the widget shows them too), while this meeting records
   const isRecording = m?.id === id && m.state === 'recording'
   const togglePause = async () => {
+    if (pausing) return
     const paused = !m?.paused
     setPausing(true); setPauseFailed(null)
     try {
       if (!await window.cakapp.meetings.setPaused(id, paused)) setPauseFailed(paused ? 'pause' : 'resume')
-      else setM(await window.cakapp.meetings.get(id))
+      else setM(prev => (prev && prev.id === id ? { ...prev, paused: paused ? true : undefined } : prev))
     } catch { setPauseFailed(paused ? 'pause' : 'resume') }
     finally { setPausing(false) }
   }
@@ -384,7 +385,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
       </Modal>}
       <div data-testid="note-topbar" className="note-topbar no-drag fixed end-4 top-[10px] z-[60]">
           <NoteMenu key={id} transcription={{reason:transcriptReason,run:()=>void runTranscript(true)}} generation={generation} hasSummary={hasSummary} edited={notes.edited || editedHere} rewriteOpen={rewriteOpen} setRewriteOpen={setRewriteOpen}
-            onWriteAgain={(note) => { if (!generation || generation.reason) return; pickPrimary('notes'); pick('enhanced'); void writeAgain(note) }} recording={recording} savePending={m.stopSavePending} trashed={trashed} onRename={() => setRenaming(true)} onDelete={() => { void saveAll().then((saved) => { if (!saved) return; if (trashed) setDeleting(true); else void moveToTrash(id, `/note/${id}`) }) }}
+            onWriteAgain={(note) => { if (!generation || generation.reason) return; pickPrimary('notes'); pick('enhanced'); void writeAgain(note) }} recording={recording} paused={!!m.paused} pausing={pausing} onPause={() => void togglePause()} savePending={m.stopSavePending} trashed={trashed} onRename={() => setRenaming(true)} onDelete={() => { void saveAll().then((saved) => { if (!saved) return; if (trashed) setDeleting(true); else void moveToTrash(id, `/note/${id}`) }) }}
             folders={(close) => <FolderPicker testId="note-menu-folders" meetingId={id} onNew={() => { close(); setNamingFolder(true) }} />} />
       </div>
       <div className="note-layout relative flex min-w-0 flex-1 flex-col" data-tab-pointer={tabPointer}>

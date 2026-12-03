@@ -118,4 +118,13 @@ export function recentRuns<L extends object, R extends { lines: L[] }>(runs: R[]
   return { runs: out, earlier }
 }
 
-export const transcriptSpeaker = (line: { track: string; speaker?: string | null }): string => line.speaker === AUDIO_SPEAKER ? t('Audio') : line.track === 'me' ? t('You') : line.speaker || t('Them')
+const GENERIC_SPEAKER = /^Speaker\s+\d+$/i
+/** Display label for one line; suppresses generic Speaker 1/2 labels when the call app provided real names. */
+export const transcriptSpeaker = (line: { track: string; speaker?: string | null }, hasNamedCallers = false): string => {
+  if (line.speaker === AUDIO_SPEAKER) return t('Audio')
+  if (line.track === 'me') return t('You')
+  if (hasNamedCallers && line.speaker && GENERIC_SPEAKER.test(line.speaker)) return t('Them')
+  return line.speaker || t('Them')
+}
+export const hasNamedCallSpeakers = (lines: Array<{ track: string; speaker?: string | null }>): boolean =>
+  lines.some((l) => l.track === 'them' && !!l.speaker && l.speaker !== AUDIO_SPEAKER && !GENERIC_SPEAKER.test(l.speaker))

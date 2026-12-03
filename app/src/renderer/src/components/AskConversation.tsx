@@ -2,7 +2,7 @@ import { InlineError } from './InlineError'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Square, X, Copy } from './Icons'
+import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, RotateCcw, Square, X, Copy } from './Icons'
 import { attachContext, mentionAt, type ContextTarget } from '../../../shared/askContext'
 import type { AskStep, ConversationTurn, ConversationView, LibrarySource } from '../../../shared/types'
 import { moreItems, t } from '../../../shared/i18n'
@@ -46,6 +46,8 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   const [readFailed, setReadFailed] = useState(false)
   const retryRead = useRef<() => void>(() => {})
   const [sending, setSending] = useState(false)
+  const [improvedAsk, setImprovedAsk] = useState(false)
+  useEffect(() => { void window.cakapp.settings.get().then(p => setImprovedAsk(!!p.improvedAsk)).catch(() => {}) }, [])
   const pendingQuestion = useRef<string>(undefined)
   const [changing, setChanging] = useState(false)
   const [mention, setMention] = useState<{ start: number; end: number; query: string }>()
@@ -313,7 +315,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
       <ScrollFade><div className={`ask-thread${panel ? " chat-history" : ""}${unsent ? ' ask-thread-empty' : ''}`} ref={scroll}>
         <div ref={content} className="ask-thread-content">
         <LoadingContent pending={loadingChat} skeleton={<Loading layout="chat" testId="chat-thread-loading" />}>
-        {!landing && turns.map(turn => <Turn key={turn.id} showCopy={turn === last} turn={turn} chat={chat!} panel={panel} onSource={onSource} retryDisabled={recordingWait} onRetry={() => send(turn.question)} />)}
+        {!landing && turns.map(turn => <Turn key={turn.id} showCopy={turn === last} turn={turn} chat={chat!} panel={panel} improvedAsk={improvedAsk} onSource={onSource} retryDisabled={recordingWait || busy} onRetry={() => send(turn.question)} />)}
         {panel && suggestions}</LoadingContent>
         </div>
       </div></ScrollFade>
@@ -380,20 +382,31 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
     <p data-testid={`${prefix}-announce`} className="sr-only" aria-live="polite">{last?.status === 'done' ? last.answer : ''}</p>
   </div>
 }
-function Turn({ turn, chat, panel, showCopy, onSource, onRetry, retryDisabled }: { showCopy: boolean; turn: ConversationTurn; chat: ConversationView; panel: boolean; onSource: (s: LibrarySource, match?: string) => void; onRetry: () => void; retryDisabled: boolean }) {
+function Turn({ turn, chat, panel, showCopy, improvedAsk, onSource, onRetry, retryDisabled }: { showCopy: boolean; improvedAsk?: boolean; turn: ConversationTurn; chat: ConversationView; panel: boolean; onSource: (s: LibrarySource, match?: string) => void; onRetry: () => void; retryDisabled: boolean }) {
   const live = turn.status === 'answering', answer = useSmoothText(turn.answer, live)
   const [copied, setCopied] = useState(false), [failed, setFailed] = useState(false)
+  const [steps, setSteps] = useState<string[]>([])
   const prefix = panel ? 'chat' : 'chat-page'
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(timer) }, [copied])
+  useEffect(() => {
+    if (!improvedAsk || !turn.step) return
+    const label = stepText(turn.step, 0)
+    setSteps((prev) => (prev.at(-1) === label ? prev : [...prev, label]))
+  }, [improvedAsk, turn.step])
   return <div data-testid={`${prefix}-turn`} data-status={turn.status} data-show-copy={showCopy || undefined} className="ask-turn">
     <p className="ask-question" data-testid={`${prefix}-question`}>{turn.question}</p>
+    {improvedAsk && steps.length > 0 && (
+      <ul data-testid="ask-steps" className="mb-1.5 flex flex-col gap-0.5 text-xs text-muted">
+        {steps.map((s, i) => <li key={`${i}-${s}`}>{s}</li>)}
+      </ul>
+    )}
     {(turn.status === 'waiting' || live && !answer) && (chat.waitsForModel && turn.status === 'waiting'
       ? <NotesModelWait downloading={percent => <p role="status" className="text-sm text-muted">{t("Your question is waiting for Cakapp's AI to download.")} <span className="whitespace-nowrap">{percent}</span></p>}><p role="status" className="text-sm text-muted">{t('Getting ready to answer. Cakapp is still setting up.')}</p></NotesModelWait>
       : <p className="chat-progress" role="status">{chat.waitsForMeeting && turn.status === 'waiting' ? t('Cakapp will answer once the meeting ends.') : <><ThinkingDots /><StepText step={turn.status === 'waiting' ? undefined : turn.step} /></>}</p>)}
     {answer && <div data-testid={`${prefix}-answer`} dir="auto" data-streaming={live || undefined} className={`note-prose chat-answer${live ? ' stream-caret' : ''}`}><AnswerText md={answer} live={live} sources={turn.sources} onSource={onSource} /></div>}
     {answer && !live && <div className="chat-answer-actions"><button className="text-action chat-copy-action" data-testid="chat-copy-answer" aria-label={copied ? t('Copied') : t('Copy answer')} onClick={() => {
       void navigator.clipboard.writeText(turn.answer).then(() => { setCopied(true); setFailed(false) }).catch(() => setFailed(true))
-    }}><Swap show={copied ? 'done' : 'copy'} options={{ copy: <Copy className="flex-none" size={13} />, done: <Check size={13} /> }} /><SwapText text={copied ? t('Copied') : t('Copy')} /></button>{turn.scope && <AnswerScope chips={turn.scope} />}<span role="status" className={failed ? 'text-danger' : 'sr-only'}>{failed ? t("Cakapp couldn't copy.") : copied ? t('Copied') : ''}</span></div>}
+    }}><Swap show={copied ? 'done' : 'copy'} options={{ copy: <Copy className="flex-none" size={13} />, done: <Check size={13} /> }} /><SwapText text={copied ? t('Copied') : t('Copy')} /></button><button type="button" className="text-action chat-copy-action" data-testid="chat-regenerate-answer" disabled={retryDisabled} onClick={onRetry}><RotateCcw className="flex-none" size={13} /><span>{t('Regenerate')}</span></button>{turn.scope && <AnswerScope chips={turn.scope} />}<span role="status" className={failed ? 'text-danger' : 'sr-only'}>{failed ? t("Cakapp couldn't copy.") : copied ? t('Copied') : ''}</span></div>}
     {turn.status === 'stopped' && <p className="text-xs text-muted">{answer ? t('Stopped') : t('Stopped before answering')}</p>}
     {turn.status === 'failed' && <InlineError testId="chat-answer-error"><span>{t("Cakapp couldn't answer that.")}</span><button type="button" className="workspace-button" disabled={retryDisabled} onClick={onRetry}>{t('Try again')}</button></InlineError>}
   </div>

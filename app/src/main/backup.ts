@@ -4,8 +4,8 @@ import { backfillPeople, mergePeople } from './people'
 import { ownAddress } from '../shared/people'
 import { fileNameFor, toMarkdownFile } from '../shared/exportNotes'
 import type { Store } from './store'
-import { constants, existsSync } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { constants, existsSync, statSync } from 'node:fs'
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -239,6 +239,8 @@ export function createMarkdownFolderSync(o: {
   store: Pick<Store, 'meeting' | 'meetings' | 'notes' | 'segments'>
   userId: () => string | null
   includeCredit: () => boolean
+  meetingsDir?: string
+  includeAudio?: () => boolean
 }) {
   const written = new Map<string, string>()
   const timers = new Map<string, NodeJS.Timeout>()
@@ -271,7 +273,27 @@ export function createMarkdownFolderSync(o: {
     }
 
     await mkdir(folder, { recursive: true })
-    const md = toMarkdownFile(m, text, segs, o.includeCredit())
+    const audioLinks: Array<{ label: string; href: string }> = []
+    if (o.includeAudio?.() && o.meetingsDir && m.state !== 'recording') {
+      const srcDir = join(o.meetingsDir, m.id)
+      if (existsSync(srcDir)) {
+        const audioDir = join(folder, 'audio')
+        const stem = name.replace(/\.md$/i, '')
+        const entries = (await readdir(srcDir).catch(() => [] as string[])).filter((f) => /^(me|them|audio)\.(ogg|m4a|wav|mp3|webm)$/i.test(f)).sort()
+        if (entries.length) await mkdir(audioDir, { recursive: true })
+        for (const file of entries) {
+          const destName = `${stem}-${file}`
+          const src = join(srcDir, file), dst = join(audioDir, destName)
+          try {
+            const sStat = statSync(src), dStat = existsSync(dst) ? statSync(dst) : null
+            if (!dStat || dStat.size !== sStat.size || dStat.mtimeMs < sStat.mtimeMs) await copyFile(src, dst)
+            const label = file.startsWith('me.') ? 'mic' : file.startsWith('them.') ? 'call' : 'audio'
+            audioLinks.push({ label, href: `audio/${encodeURIComponent(destName)}` })
+          } catch (e) { console.warn('markdown audio backup copy failed', src, e) }
+        }
+      }
+    }
+    const md = toMarkdownFile(m, text, segs, o.includeCredit(), audioLinks)
     const target = join(folder, name)
     const tmp = `${target}.tmp-${process.pid}`
     await writeFile(tmp, md, 'utf8')

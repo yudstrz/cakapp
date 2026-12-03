@@ -149,8 +149,8 @@ pub fn join(dir: &Path) -> i32 {
         }
         let pts = t.pts;
         let ok = t.finish();
-        let decoded = oggopus::decode(&tmp, |_| true);
-        if !ok || decoded.map_or(true, |d| (d as f64 / 48.0 - pts as f64 / 48.0).abs() > 1000.0) {
+        let verified = oggopus::info(&tmp).map(|i| (i.duration_ms * 48.0).round() as u64);
+        if !ok || verified.map_or(true, |d| (d as f64 / 48.0 - pts as f64 / 48.0).abs() > 1000.0) {
             out::log(&format!("join: could not write the joined file for {name}"));
             failed = true;
             let _ = fs::remove_file(&tmp);

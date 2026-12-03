@@ -125,6 +125,8 @@ export function createWhisperServer(o: Opts) {
   let cpuOnly = false
   /** hangs on the graphics card (gpuFallback): the second one turns them off (#76) */
   let gpuHangs = 0
+  /** once checkGpu proved the graphics card works, never fall back to a slow CPU on transient timeouts */
+  let gpuVerified = false
   /** a hang on the graphics card twice (#76: a GTX 1050 Ti under Vulkan never answered) turns them off for good */
   const GPU_HANGS = 2
 
@@ -190,7 +192,8 @@ export function createWhisperServer(o: Opts) {
     if (o.gpuFallback && !cpuOnly && o.checkGpu) {
       let hears = true
       try { hears = await o.checkGpu(up) } catch (e) { console.warn('whisper-server: checking the graphics card failed', e) }
-      if (!hears) {
+      if (hears) gpuVerified = true
+      else {
         cpuOnly = true
         console.error('whisper-server heard no words on the graphics card; starting it again without it')
         o.onGpuOff?.()
@@ -238,7 +241,7 @@ export function createWhisperServer(o: Opts) {
       const p = child
       if (p) { child = null; address = null; p.kill('SIGKILL') }
       died = true
-      if (o.gpuFallback && !cpuOnly && ++gpuHangs >= GPU_HANGS) {
+      if (o.gpuFallback && !cpuOnly && !gpuVerified && ++gpuHangs >= GPU_HANGS) {
         cpuOnly = true
         // a new way of running: the meeting's relaunches start over for it
         used = 0

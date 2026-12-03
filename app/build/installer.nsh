@@ -40,6 +40,19 @@
 
   ; Ask Windows Explorer and Windows Search to re-read icons immediately (SHCNE_ASSOCCHANGED).
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x0000, p 0, p 0)'
+
+  ; Ensure Visual C++ 2015-2022 Redistributable (x64) is present for local notes (node-llama-cpp).
+  ${IfNot} ${FileExists} "$SYSDIR\vcruntime140_1.dll"
+  ${OrIfNot} ${FileExists} "$SYSDIR\msvcp140.dll"
+    ${If} ${FileExists} "$INSTDIR\resources\vc_redist.x64.exe"
+      DetailPrint "Installing Microsoft Visual C++ Redistributable (x64)..."
+      ExecWait '"$INSTDIR\resources\vc_redist.x64.exe" /install /quiet /norestart'
+    ${ElseIfNot} ${Silent}
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION "Cakapp membutuhkan Microsoft Visual C++ Redistributable (x64) agar catatan rapat lokal dapat dibuat.$\r$\n$\r$\nUnduh dan pasang sekarang?" IDNO _cakapp_skip_vcredist
+      ExecShell "open" "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+      _cakapp_skip_vcredist:
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro customUnInstallCheck

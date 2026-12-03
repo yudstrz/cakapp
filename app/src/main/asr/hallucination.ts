@@ -33,6 +33,10 @@ const GUESSES = new Set([
   'thank you bye', 'bye', 'bye bye', 'please subscribe', 'like and subscribe', 'for more information visit www fema org',
   'subtitles by the amara org community', 'untertitel der amara org community', 'sous titres réalisés para la communauté d amara org',
   'sous titres réalisés par la communauté d amara org', 'ご視聴ありがとうございました', 'продолжение следует',
+  'gracias por ver', 'gracias por ver el video', 'gracias por su atención', 'suscríbete',
+  'terima kasih telah menonton', 'terima kasih sudah menonton', 'terima kasih banyak', 'terima kasih',
+  'sampai jumpa', 'sampai jumpa lagi', 'jangan lupa subscribe', 'like dan subscribe', 'selamat menonton',
+  'subtitel oleh komunitas amara org',
 ].map((x) => tokens(x).join(' ')))
 
 /** One of whisper's stock lines for silence. Only dropped where the audio was not clearly speech: people do say thank you. */

@@ -63,7 +63,11 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
     /** the model, loaded; a stopped job's signal stops what it is writing */
     async llm(signal?: AbortSignal): Promise<Llm> {
       const buildLocalLlm = async (): Promise<Llm> => {
-        const m = await load()
+        signal?.throwIfAborted()
+        const m = await (signal ? Promise.race([
+          load(),
+          new Promise<never>((_res, rej) => signal.addEventListener('abort', () => rej(signal.reason ?? new Error('Aborted')), { once: true })),
+        ]) : load())
         return {
           contextSize: m.contextSize,
           count: (texts) => o.engine.count(texts),

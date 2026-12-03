@@ -12,7 +12,7 @@ import { t, onLanguage } from '../shared/i18n'
 import { widgetLayout, widgetDragLayout, widgetRestLayout, widgetContains, type WidgetSurface, type WidgetLayout } from '../shared/widgetMorph'
 
 const BACKGROUND = process.env.CAKAPP_BACKGROUND === '1'
-const FIRST_W = 127, FIRST_H = 42
+const FIRST_W = 81, FIRST_H = 42
 
 /** Remembered while Cakapp runs, including the next meeting and temporary warning cards. */
 let lastWidth = FIRST_W
@@ -146,8 +146,8 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
     // runs freely, which is why the window is made with throttling off
     win.webContents.setBackgroundThrottling(!shown)
     if (BACKGROUND) return
-    if (!shown) win.hide()
-    else if (sized && !win.isVisible()) win.showInactive()
+    if (!shown) { win.setAlwaysOnTop(false); win.hide() }
+    else if (sized && !win.isVisible()) { floatOverFullScreen(win); win.showInactive() }
   }
 
   const push = () => { broadcast('widget:state', model.view(Date.now())); visibilityChanged() }
@@ -221,7 +221,13 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
       speech = speechSample(speech, e, performance.timeOrigin + performance.now())
       broadcast('widget:level', { me: e.me, them: e.them, speech })
     } else if (e.t === 'paused' && e.meetingId === model.meetingId) { model.pause(e.paused, e.at); push() }
-    else if (e.t === 'warn') { model.warn(e.code); push() }
+    else if (e.t === 'warn') {
+      model.warn(e.code, Date.now()); push()
+      if (e.code === 'transcribe-failed' || e.code === 'no-speech-model' || e.code === 'falling-behind') {
+        clearTimeout(noteTimer)
+        noteTimer = setTimeout(push, 5100)
+      }
+    }
     else if (e.t === 'gave-up') model.gaveUp()
     else if (e.t === 'hiccup') {
       model.hiccup(Date.now()); push()
@@ -237,7 +243,7 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
     if (!id || dragMoved) return // the release of a drag is not a click
     shown = false
     clearTimeout(pointerTimer); pressed = false
-    if (win && !win.isDestroyed()) { win.webContents.send('widget:reset'); hitTest(); win.hide() }
+    if (win && !win.isDestroyed()) { win.webContents.send('widget:reset'); hitTest(); win.setAlwaysOnTop(false); win.hide() }
     d.open(id)
   })
   ipcMain.on('widget:stop', () => { const id = model.meetingId; if (id && model.view(Date.now())?.kind === 'recording') { stopPressed = true; d.stop(id) } })

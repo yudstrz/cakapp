@@ -4,9 +4,10 @@
 | --- | --- |
 | Windows 10/11 (x64) | `Cakapp-windows-x64.exe` |
 | macOS (Apple Silicon, macOS 14.4+) | `Cakapp-macos-arm64.dmg` |
+| macOS (Intel, macOS 14.4+) | `Cakapp-macos-x64.dmg` |
 | Linux (x64) | `Cakapp-linux-x64.AppImage` atau `Cakapp-linux-x64.deb` |
 
-File `latest*.yml`, `*.blockmap`, dan `Cakapp-macos-arm64.zip` dipakai pembaruan otomatis di dalam aplikasi; tidak perlu diunduh manual.
+File `latest*.yml`, `*.blockmap`, `Cakapp-macos-arm64.zip`, dan `Cakapp-macos-x64.zip` dipakai pembaruan otomatis di dalam aplikasi; tidak perlu diunduh manual.
 
 ## Cara membuka aplikasi yang belum ditandatangani
 
@@ -14,7 +15,7 @@ Build ini belum ditandatangani (code signing), jadi sistem operasi akan memberi 
 
 **macOS** (belum ditandatangani dan belum dinotarisasi Apple)
 
-1. Buka `Cakapp-macos-arm64.dmg`, lalu seret **Cakapp** ke folder **Applications**.
+1. Buka `Cakapp-macos-arm64.dmg` (Apple Silicon) atau `Cakapp-macos-x64.dmg` (Intel), lalu seret **Cakapp** ke folder **Applications**.
 2. Coba buka Cakapp. Jika muncul "Cakapp is damaged and can't be opened" atau "cannot be verified", jalankan di Terminal:
 
    ```sh
@@ -35,5 +36,3 @@ sudo apt install ./Cakapp-linux-x64.deb
 ```
 
 Pada Ubuntu 22.04 ke atas, AppImage mungkin memerlukan `libfuse2` (`sudo apt install libfuse2`).
-
-macOS Intel (x64) belum tersedia di rilis ini.

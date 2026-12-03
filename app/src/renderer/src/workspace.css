@@ -184,7 +184,7 @@
 .agenda-week button { display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0; }
 .agenda-week span { font-size:10px;line-height:14px;color:var(--muted); }
 .agenda-week b { display:grid;place-items:center;font-size:11px;font-weight:500;width:26px;height:26px;border-radius:6px;border:1px solid transparent; }
-.agenda-week button:not([aria-pressed=true]):not([aria-current=date]):hover b { background:var(--accent-soft); }
+.agenda-week button:not([aria-pressed=true]):not([aria-current=date]):hover b { border-color:var(--line);color:var(--ink); }
 .agenda-week [aria-current=date] b { color:var(--accent);border-color:var(--accent); }
 .agenda-week [aria-pressed=true] b { color:var(--ink);background:var(--control-hover); }
 .agenda-day { display:flex;align-items:baseline;gap:9px;margin-bottom:0; }

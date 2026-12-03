@@ -67,9 +67,9 @@ mac:
   files:
     - out/**
     - package.json
-    # this Mac build only needs the Apple Silicon engine binaries
-    - "!**/node_modules/@node-llama-cpp/{linux,win,mac-x64}*/**"
-    - "!**/node_modules/node-llama-cpp/bins/{linux,win,mac-x64}*/**"
+    # this Mac build supports both Apple Silicon (arm64) and Intel (x64)
+    - "!**/node_modules/@node-llama-cpp/{linux,win}*/**"
+    - "!**/node_modules/node-llama-cpp/bins/{linux,win}*/**"
     - "!**/node_modules/node-llama-cpp/llama/{addon,cmake,patches,profiles,toolchains,xpack}/**"
     - "!**/node_modules/node-llama-cpp/llama/gitRelease.bundle"
     - "!**/node_modules/node-llama-cpp/templates/**"
@@ -78,10 +78,10 @@ mac:
   artifactName: Cakapp-macos-${arch}.${ext}
   target:
     - target: dmg
-      arch: [arm64]
+      arch: [arm64, x64]
     # what an installed Cakapp downloads to update itself (src/main/updates.ts)
     - target: zip
-      arch: [arm64]
+      arch: [arm64, x64]
   icon: build/icon.icns
   category: public.app-category.productivity
   # Core Audio process taps (the call's sound) and their permission prompt arrived in 14.4

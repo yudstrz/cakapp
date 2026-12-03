@@ -1,11 +1,11 @@
 import { usePopoverPresence } from '../motion'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, Info, Languages } from './Icons'
-import { WHISPER_LANGUAGES, type Spoken } from '../../../shared/spoken'
-import { t } from '../../../shared/i18n'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Languages } from './Icons'
+import { SPOKEN_LANGUAGES, spokenLanguageLabel, WHISPER_LANGUAGES, type Spoken } from '../../../shared/spoken'
+import { language, t } from '../../../shared/i18n'
 
 /** the names shown on the chip and in Settings */
-export const spokenName = (s: Spoken): string => (s === 'en' ? t('English') : t('Multi-language'))
+export const spokenName = (s: Spoken): string => (s === 'en' ? t('English') : s === 'multi' ? t('Auto') : spokenLanguageLabel(s, language()))
 
 /**
  * The spoken language under the note's bar, beside the mic, as a menu: English only (faster, nothing guessed) or
@@ -14,6 +14,7 @@ export const spokenName = (s: Spoken): string => (s === 'en' ? t('English') : t(
 export function SpokenMenu() {
   const [spoken, setSpoken] = useState<Spoken>()
   const [open, setOpen] = useState<false | 'pointer' | 'keyboard'>(false)
+  const [pickingOther, setPickingOther] = useState(false)
   const presence = usePopoverPresence(open)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -32,11 +33,11 @@ export function SpokenMenu() {
     return () => document.removeEventListener('mousedown', away)
   }, [open])
   useEffect(() => {
-    if (!open) return
+    if (!open) { setPickingOther(false); return }
     const q = (sel: string) => root.current?.querySelector<HTMLButtonElement>(sel)
     // the checked row first (one selector list would give whichever comes first on the page)
     ;(q('[role="menuitemradio"][aria-checked="true"]') ?? q('[role="menuitemradio"]'))?.focus()
-  }, [open])
+  }, [open, pickingOther])
 
   const choose = (v: Spoken) => {
     setOpen(false); button.current?.focus()
@@ -70,23 +71,45 @@ export function SpokenMenu() {
       {presence.value && (
         <div data-testid="spoken-menu" {...presence.props} data-anchor="bottom-start" role="menu" aria-label={t('Spoken language')} onKeyDown={onKey}
           className="menu-entry absolute bottom-full start-0 z-30 mb-2 w-64 rounded-xl border border-line bg-float p-1.5 text-ink shadow-[var(--shadow)]">
-          <button role="menuitemradio" aria-checked={spoken === 'en'} data-testid="spoken-en" onClick={() => choose('en')} className={row}>
-            <span className="flex min-w-0 flex-col">
-              <span>{t('English only')}</span>
-              <span className="text-xs text-muted">{t('Highest quality')}</span>
-            </span>
-            {tick(spoken === 'en')}
-          </button>
-          <button role="menuitemradio" aria-checked={spoken === 'multi'} data-testid="spoken-multi" onClick={() => choose('multi')} className={row}>
-            <span className="flex min-w-0 flex-col">
-              <span>{t('Multi-language')}</span>
-              <span className="flex items-center gap-1.5 text-xs text-muted">
-                {t('{count} languages supported', { count: WHISPER_LANGUAGES })}
-                <span data-testid="spoken-multi-info" title={about} aria-label={about}><Info size={12} aria-hidden="true" /></span>
-              </span>
-            </span>
-            {tick(spoken === 'multi')}
-          </button>
+          {pickingOther ? (
+            <>
+              <button role="menuitem" data-testid="spoken-back" onClick={() => setPickingOther(false)} className={`${row} text-muted`}>
+                <ChevronLeft size={14} aria-hidden="true" className="rtl:-scale-x-100" /><span>{t('Back')}</span>
+              </button>
+              <div className="mt-1 max-h-60 overflow-y-auto">
+                {SPOKEN_LANGUAGES.map((code) => (
+                  <button key={code} role="menuitemradio" aria-checked={spoken === code} data-testid={`spoken-${code}`} onClick={() => choose(code)} className={row}>
+                    <span className="truncate">{spokenLanguageLabel(code, language())}</span>
+                    {tick(spoken === code)}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <button role="menuitemradio" aria-checked={spoken === 'en'} data-testid="spoken-en" onClick={() => choose('en')} className={row}>
+                <span className="flex min-w-0 flex-col">
+                  <span>{t('English only')}</span>
+                  <span className="text-xs text-muted">{t('Highest quality')}</span>
+                </span>
+                {tick(spoken === 'en')}
+              </button>
+              <button role="menuitemradio" aria-checked={spoken === 'multi'} data-testid="spoken-multi" onClick={() => choose('multi')} className={row}>
+                <span className="flex min-w-0 flex-col">
+                  <span>{t('Auto')}</span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted">
+                    {t('{count} languages supported', { count: WHISPER_LANGUAGES })}
+                    <span data-testid="spoken-multi-info" title={about} aria-label={about}><Info size={12} aria-hidden="true" /></span>
+                  </span>
+                </span>
+                {tick(spoken === 'multi')}
+              </button>
+              <button role="menuitem" data-testid="spoken-other" aria-haspopup="menu" onClick={() => setPickingOther(true)} className={row}>
+                <span className="flex-1 truncate">{spoken !== 'en' && spoken !== 'multi' ? `${t('Other language')}: ${spokenName(spoken)}` : t('Other language')}</span>
+                <ChevronRight size={14} aria-hidden="true" className="text-muted rtl:-scale-x-100" />
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

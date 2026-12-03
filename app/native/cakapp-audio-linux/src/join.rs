@@ -90,8 +90,8 @@ pub fn join_parts(dir: &Path) -> i32 {
         if used == 0 { eprintln!("join: nothing readable for {name}"); failed = true; out.cancel(); continue }
         let written = out.pts;
         let finished = out.finish();
-        let decoded = ogg_opus::decode(&tmp, |_| Ok(())).ok();
-        let ok = finished && decoded.map(|d| (d as f64 - written as f64).abs() / 48.0 <= 1000.0).unwrap_or(false);
+        let verified = ogg_opus::info(&tmp).ok().map(|i| i.samples);
+        let ok = finished && verified.map(|d| (d as f64 - written as f64).abs() / 48.0 <= 1000.0).unwrap_or(false);
         if !ok { eprintln!("join: could not write the joined file for {name}"); failed = true; let _ = fs::remove_file(&tmp); continue }
         let main = dir.join(format!("{name}.{EXT}"));
         let r: io::Result<()> = (|| {

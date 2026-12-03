@@ -1,9 +1,14 @@
 #!/bin/sh
-# Builds the Mac helpers (Apple Silicon) into resources/bin: cakapp-mac (calendar, mic apps, names from calls),
-# cakapp-audio (recording), cakapp-mcp (AI apps reading meetings) and whisper-server (speech to text, built from a pinned whisper.cpp).
-# Skipped off a Mac, or when a helper is newer than its source.
+# Builds the Mac helpers (Apple Silicon arm64 or Intel x86_64 via CAKAPP_MAC_ARCH) into resources/bin: cakapp-mac
+# (calendar, mic apps, names from calls), cakapp-audio (recording), cakapp-mcp (AI apps reading meetings) and
+# whisper-server (speech to text, built from a pinned whisper.cpp). Skipped off a Mac, or when up to date.
 set -e
 [ "$(uname)" = "Darwin" ] || exit 0
+case "${CAKAPP_MAC_ARCH:-$(uname -m)}" in
+  x64|x86_64) ARCH=x86_64 ;;
+  arm64|aarch64) ARCH=arm64 ;;
+  *) echo "unsupported Mac arch: ${CAKAPP_MAC_ARCH:-$(uname -m)}" >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/.."
 mkdir -p resources/bin
 for srcName in cakapp-mac cakapp-audio cakapp-mcp; do
@@ -11,11 +16,11 @@ for srcName in cakapp-mac cakapp-audio cakapp-mcp; do
   src=native/$srcName/main.swift
   plist=native/$srcName/Info.plist
   out=resources/bin/$outName
-  if [ -f "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$plist" ]; then continue; fi
+  if [ -f "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$plist" ] && lipo -archs "$out" 2>/dev/null | grep -qw "$ARCH"; then continue; fi
   # the plist is embedded so the system's Calendar, Microphone and audio recording prompts have Cakapp's words.
   # 14.4: Core Audio process taps arrived in 14.2, their permission prompt in 14.4
-  xcrun swiftc -O -target arm64-apple-macos14.4 "$src" -o "$out" -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$plist"
-  echo "built $out"
+  xcrun swiftc -O -target "${ARCH}-apple-macos14.4" "$src" -o "$out" -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$plist"
+  echo "built $out ($ARCH)"
 done
 
 # whisper-server: whisper.cpp at a pinned commit, Metal on, the Metal shaders embedded so it is one file.
@@ -25,7 +30,7 @@ done
 WHISPER_TAG=v1.9.5
 WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037
 out=resources/bin/whisper-server
-if [ ! -f "$out" ] || [ "$0" -nt "$out" ] || [ native/whisper-server.patch -nt "$out" ]; then
+if [ ! -f "$out" ] || [ "$0" -nt "$out" ] || [ native/whisper-server.patch -nt "$out" ] || ! lipo -archs "$out" 2>/dev/null | grep -qw "$ARCH"; then
   CMAKE=/opt/homebrew/bin/cmake
   [ -x "$CMAKE" ] || CMAKE=$(command -v cmake) || { echo "cmake is needed to build whisper-server (brew install cmake)" >&2; exit 1; }
   dir=native/.whisper-build
@@ -35,12 +40,13 @@ if [ ! -f "$out" ] || [ "$0" -nt "$out" ] || [ native/whisper-server.patch -nt "
   git -C "$dir" checkout --quiet --force "$WHISPER_COMMIT"
   [ "$(git -C "$dir" rev-parse HEAD)" = "$WHISPER_COMMIT" ] || { echo "whisper.cpp is not at $WHISPER_COMMIT" >&2; exit 1; }
   git -C "$dir" apply "$PWD/native/whisper-server.patch"
+  rm -rf "$dir/build"
   "$CMAKE" -S "$dir" -B "$dir/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DWHISPER_BUILD_TESTS=OFF \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 >/dev/null
+    -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 >/dev/null
   "$CMAKE" --build "$dir/build" --config Release --target whisper-server -j "$(sysctl -n hw.ncpu)" >/dev/null
   cp "$dir/build/bin/whisper-server" "$out"
-  echo "built $out"
+  echo "built $out ($ARCH)"
 fi
 
 # Silero VAD for whisper-server (MIT, ggml-org/whisper-vad at a pinned commit): whisper only reads the stretches with

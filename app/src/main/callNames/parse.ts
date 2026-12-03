@@ -53,7 +53,9 @@ const TALKING = ZOOM.map((l) => l[3].normalize('NFKC').replace(/\s*[:：]$/, '')
 const LISTS = new Set(ZOOM.map((l) => low(l[4])))
 const SELF = new Set(ZOOM.map((l) => low(l[5]).replace(/[()]/g, '')))
 /** other things Zoom appends to a tile, which say nothing about who it is */
-const OTHER_STATUS = /^(video (on|off)|no audio|telephone.*|screen sharing.*|pinned|spotlighted)$/i
+const OTHER_STATUS = /^(video (on|off)|hand (raised|lowered)|raised hand|screen sharing.*|pinned|spotlighted)$/i
+/** Zoom tile statuses that still identify a participant even without computer audio */
+const NO_AUDIO_OR_DIALIN = /^(no audio|telephone.*)$/i
 /** Zoom's own tags after a name, alone or together ("(Host, me)"): never part of it */
 const TAG = 'me|host|co-host|guest|interpreter|participant id: [^),]*|ich|yo|moi|io|eu|ik|jag|自分|我'
 const ZOOM_TAGS = new RegExp(`\\s*[(（]\\s*(?:${TAG})(?:\\s*[,，、]\\s*(?:${TAG}))*\\s*[)）]\\s*$`, 'i')
@@ -67,6 +69,7 @@ const tagsOf = (raw: string): string[] => {
 
 const ZOOM_CAPTION_CONTAINER = /\b(?:closed )?captions?\b|\bsubtitles?\b|\blive transcript\b/i
 const isLikelyZoomName = (name: string): boolean => {
+  if (/^\+?[\d\s()-]{6,20}$/.test(name) && /\d{4,}/.test(name.replace(/\D/g, ''))) return true
   const words = name.split(/\s+/).filter(Boolean)
   if (name.length < 2 || name.length > 60 || words.length > 5) return false
   if (/\d|[?!…]|\.\./.test(name)) return false
@@ -88,7 +91,7 @@ export function zoomTile(description: string): { name: string; talking: boolean 
   while (fields.length > 1) {
     const f = low(fields.at(-1)!)
     if (ACTIVE.has(f)) talking = known = true
-    else if (AUDIO.has(f)) known = true
+    else if (AUDIO.has(f) || NO_AUDIO_OR_DIALIN.test(f)) known = true
     else if (!OTHER_STATUS.test(f)) break
     fields.pop()
   }

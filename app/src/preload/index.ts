@@ -307,6 +307,10 @@ const api: CakappApi = {
     resetModelsDir: () => ipcRenderer.invoke('settings:reset-models-dir'),
     pickMarkdownBackupDir: () => ipcRenderer.invoke('settings:pick-markdown-dir'),
     clearMarkdownBackupDir: () => ipcRenderer.invoke('settings:clear-markdown-dir'),
+    openMarkdownBackupDir: () => ipcRenderer.invoke('settings:open-markdown-dir'),
+    setMarkdownBackupAudio: (on) => ipcRenderer.invoke('settings:markdown-backup-audio', on),
+    syncMarkdownBackup: () => ipcRenderer.invoke('settings:sync-markdown-backup'),
+    setImprovedAsk: (on) => ipcRenderer.invoke('settings:improved-ask', on),
   },
   search: { query: (q, folder, people) => ipcRenderer.invoke('search:query', q, folder, people), people: () => ipcRenderer.invoke('search:people') },
   folders: {

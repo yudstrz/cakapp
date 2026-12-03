@@ -1,7 +1,7 @@
 import { Tooltip } from '@base-ui/react/tooltip'
 import { usePopoverPresence } from '../motion'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { AudioLines, ChevronRight, Ellipsis, Folder as FolderIcon, Pencil, RotateCcw, Trash2 } from './Icons'
+import { AudioLines, ChevronRight, Ellipsis, Folder as FolderIcon, Pause, Pencil, Play, RotateCcw, Trash2 } from './Icons'
 import { RegenerateForm } from './RegenerateForm'
 import { t } from '../../../shared/i18n'
 
@@ -17,9 +17,9 @@ export function summaryAction({ hasSummary, hasContent, recording, busy, downloa
 }
 
 /** The note's actions share one menu and one anchor for folders and generation. */
-export function NoteMenu({ transcription, recording, savePending, onRename, onDelete, folders, trashed, generation, hasSummary, edited, rewriteOpen, setRewriteOpen, onWriteAgain }: {
+export function NoteMenu({ transcription, recording, paused, pausing, onPause, savePending, onRename, onDelete, folders, trashed, generation, hasSummary, edited, rewriteOpen, setRewriteOpen, onWriteAgain }: {
   transcription?: {reason?:string;run:()=>void}
-  recording: boolean; savePending?: boolean; onRename: () => void; onDelete: () => void; folders?: (close: () => void) => ReactNode
+  recording: boolean; paused?: boolean; pausing?: boolean; onPause?: () => void; savePending?: boolean; onRename: () => void; onDelete: () => void; folders?: (close: () => void) => ReactNode
   /** in the Trash already: Delete is for good */
   trashed?: boolean
   generation: ReturnType<typeof summaryAction>; hasSummary: boolean; edited: boolean
@@ -71,6 +71,12 @@ export function NoteMenu({ transcription, recording, savePending, onRename, onDe
           <button ref={first} role="menuitem" data-testid="note-rename" onClick={() => run(onRename)} className={row}>
             <Pencil size={15} aria-hidden="true" className="text-muted" />{t('Rename')}
           </button>
+          {recording && onPause && (
+            <button role="menuitem" data-testid="note-menu-pause" disabled={pausing} onClick={() => run(onPause)} className={row}>
+              {paused ? <Play size={15} aria-hidden="true" className="text-muted" /> : <Pause size={15} aria-hidden="true" className="text-muted" />}
+              {paused ? t('Resume recording') : t('Pause recording')}
+            </button>
+          )}
           {folders && <button role="menuitem" data-testid="note-add-to-folder" aria-haspopup="menu" onClick={() => {
             setInFolders(true)
             // the list takes the menu's place: keyboard focus moves to its first folder

@@ -1,5 +1,6 @@
 import { AUDIO_SPEAKER } from '../../shared/audioUpload'
 import type { ContextChip } from '../../shared/askContext'
+import type { Spoken } from '../../shared/spoken'
 import { toMarkdownFile } from '../../shared/exportNotes'
 import type { LibrarySource, StartResult } from '../../shared/types'
 import type { CalEvent, CalendarStatus } from '../calendar'
@@ -24,7 +25,7 @@ export type McpApp = {
   ask(question: string, chips: ContextChip[]): Promise<{ unavailable: 'model' | 'recording' } | { answer: string; sources: LibrarySource[]; stopped?: true }>
   comingUp(): Promise<{ status: CalendarStatus; events: CalEvent[] }>
   calendarDay(at: number): Promise<{ status: CalendarStatus; events: CalEvent[] }>
-  settings(): { myName: string; locale: string; spoken: 'en' | 'multi'; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean }
+  settings(): { myName: string; locale: string; spoken: Spoken; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean }
   /** the windows hear that meetings or folders changed */
   changed(what: 'meetings' | 'folders'): void
   /** a meeting came in from another app: shown, searched and read for Ask like one recorded here */
@@ -45,7 +46,7 @@ export type McpApp = {
   stopRecording(id: string): boolean
   recording(): Meeting | null
   setJargon(terms: string[]): string[]
-  setSpoken(v: 'en' | 'multi'): boolean
+  setSpoken(v: Spoken): boolean
   setSummaryLanguage(v: string): boolean
 }
 export type McpDeps = {

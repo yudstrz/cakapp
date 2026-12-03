@@ -54,6 +54,8 @@ export function createQueue(o: {
   idleMs?: number
   /** a notes model is on the Mac (first run: not until its download lands); nothing runs before */
   modelReady?: () => boolean
+  /** skip readahead while recording (e.g. slow CPU with GPU) so live transcription keeps full CPU headroom */
+  deferReadahead?: boolean
 }) {
   const waiting: Entry[] = []
   let running: { entry: Entry; abort: AbortController } | undefined
@@ -70,6 +72,7 @@ export function createQueue(o: {
   const allowed = (kind: JobKind) => {
     if (o.modelReady && !o.modelReady()) return false
     if ((kind === 'index' || kind === 'folder') && o.recording()) return false
+    if (kind === 'readahead' && o.deferReadahead && o.recording()) return false
     if (kind === 'readahead' && !o.smallMac && backlog() > READ_BACKLOG_MS) return false
     if (o.smallMac) return !o.recording()
     if (yielded && backlog() < RESUME_MS) yielded = false

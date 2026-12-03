@@ -11,7 +11,7 @@ import { AudioLines, ArrowDown } from './Icons'
 import type { Segment, TranscriptPartial } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
-import { transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
+import { hasNamedCallSpeakers, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
 import { TranscriptFind } from './TranscriptFind'
 import { Player, type PlayerHandle } from './Player'
 import { attachPlayerVisibility } from '../playerVisibility'
@@ -171,7 +171,7 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
       <span data-testid="transcript-text">
         {l.text}
       </span>
-      <time data-testid="transcript-time" className="sr-only">{time}</time>
+      <time data-testid="transcript-time" className="sr-only select-none">{time}</time>
     </span>
   )
 })
@@ -192,6 +192,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   // the mic's copy of the call (hidden as an echo) never shows
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
+  const hasNamedCallers = useMemo(() => hasNamedCallSpeakers(allLines), [allLines])
   const echoSpans = useMemo(() => echoRuns(allLines).filter(run => run.echo).flatMap(run => run.lines.map(l => ({ startMs: l.startMs, ...(l.endMs !== undefined ? { endMs: l.endMs } : {}) }))), [allLines])
   const [finding, setFinding] = useState(false)
   // a long recording draws its latest lines; the earlier ones on request (recentRuns)
@@ -424,7 +425,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
               <li key={key(first)} data-testid="transcript-turn" data-track={first.track} className={`transcript-turn flex flex-col gap-[5px] ${me ? 'items-end' : 'items-start'}`}>
                 {/* the other side's name heads their turn; the mic's side needs none, its bubbles sit at the end */}
                 <p className={me ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
-                  <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first)}</span>
+                  <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first, hasNamedCallers)}</span>
                   <time className="turn-time tabular-nums text-muted">{clock(first.startMs)}</time>
                 </p>
                 {bubbles(turn).map((b) => (
@@ -434,7 +435,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                       const k = key(x)
                       return (
                         <Fragment key={k}>{i > 0 && ' '}
-                          <Row line={x} focused={k === focusedKey} name={who(x)}
+                          <Row line={x} focused={k === focusedKey} name={who(x, hasNamedCallers)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
                         </Fragment>
                       )

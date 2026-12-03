@@ -61,7 +61,7 @@ export function wantedSpeechLocale(o: { spoken: Spoken; supported: string[]; las
 }
 
 /** Apple may keep listening in this locale under the spoken language picked (a recording switched to English only) */
-export const speechFits = (spoken: Spoken, locale: string): boolean => spoken === 'multi' || lang(locale) === 'en'
+export const speechFits = (spoken: Spoken, locale: string): boolean => spoken === 'multi' || lang(locale) === spoken
 
 /** whisper heard another language than the one Apple listens in: its words are not to be trusted for this meeting */
 export const speechDisagrees = (locale: string, detected: string | null | undefined): boolean => {

@@ -54,9 +54,14 @@ jobs:
             name: Linux
             builder: --linux --x64
           - os: macos-latest
-            name: macOS
+            name: macOS (Apple Silicon)
+            macArch: arm64
             # no certificate yet: CSC_IDENTITY_AUTO_DISCOVERY=false leaves the app unsigned (scripts/sign.cjs), and so is the disk image
             builder: --mac --arm64 -c.dmg.sign=false
+          - os: macos-latest
+            name: macOS (Intel)
+            macArch: x86_64
+            builder: --mac --x64 -c.dmg.sign=false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,6 +99,8 @@ jobs:
       # Swift (Cakapp-mac, Cakapp-audio, Cakapp-mcp) + whisper-server on a Mac.
       - name: Build native helpers and the Electron bundle
         shell: pwsh
+        env:
+          CAKAPP_MAC_ARCH: ${{ matrix.macArch }}
         run: |
           if ($env:RUNNER_OS -eq 'Windows' -and -not $env:VULKAN_SDK) {
             node app/scripts/native.mjs --cpu-only

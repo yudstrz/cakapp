@@ -268,6 +268,21 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                   }, 'recording-credit-retry')
                 }}><span className="settings-toggle-knob" /></button>
             </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor="improved-ask" className="settings-label">{t('Improved Ask (beta)')}</label>
+                <p id="improved-ask-description" className="settings-description">{t('Step-by-step search with visible progress, plus Copy and Regenerate.')}</p>
+              </div>
+              <button id="improved-ask" data-testid="improved-ask-toggle" role="switch" aria-checked={prefs?.improvedAsk ?? false} aria-describedby="improved-ask-description"
+                disabled={!prefs || general.busy} className="settings-toggle" onClick={() => {
+                  if (!prefs) return
+                  const on = !prefs.improvedAsk
+                  void general.save(async () => {
+                    await window.cakapp.settings.setImprovedAsk(on)
+                    setPrefs(p => p && { ...p, improvedAsk: on })
+                  }, 'improved-ask-retry')
+                }}><span className="settings-toggle-knob" /></button>
+            </div>
             <NotesModel reveal={focus === 'notes-model'} />
             <div className="settings-row">
               <div className="settings-copy">
@@ -302,7 +317,9 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
 
           <Backup
             markdownBackupDir={prefs?.markdownBackupDir}
+            markdownBackupAudio={prefs?.markdownBackupAudio ?? false}
             onMarkdownBackupChange={(dir) => setPrefs((p) => (p ? { ...p, markdownBackupDir: dir } : p))}
+            onMarkdownBackupAudioChange={(on) => setPrefs((p) => (p ? { ...p, markdownBackupAudio: on } : p))}
             onImported={() => { void window.cakapp.settings.get().then(setPrefs) }}
           />
 
@@ -451,9 +468,9 @@ export function PermissionRow({ kind, status, onAsk }: { kind: PermissionKind; s
 type Said = { kind: 'exported'; count: number } | { kind: 'imported'; added: number; skipped: number } | { kind: 'error'; text: string; meetingId?: string }
 
 /** every meeting to one file, and back: for a new Mac or after reinstalling */
-function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { markdownBackupDir?: string; onMarkdownBackupChange(dir?: string): void; onImported(): void }) {
+function Backup({ markdownBackupDir, markdownBackupAudio, onMarkdownBackupChange, onMarkdownBackupAudioChange, onImported }: { markdownBackupDir?: string; markdownBackupAudio: boolean; onMarkdownBackupChange(dir?: string): void; onMarkdownBackupAudioChange(on: boolean): void; onImported(): void }) {
   const [recording, setRecording] = useState(false)
-  const [busy, setBusy] = useState<'export' | 'import' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'import' | 'sync' | null>(null)
   const [said, setSaid] = useState<Said | null>(null)
   useEffect(() => {
     const check = () => void window.cakapp.backup.status().then((s) => setRecording(s.recording))
@@ -486,7 +503,7 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
   const pill = 'workspace-button'
   return (
     <>
-      <h2 className="settings-section-heading">{t('Backup')}</h2>
+      <h2 className="settings-section-heading">{t('Storage & backup')}</h2>
       <div data-testid="backup" className="settings-group settings-backup">
         <p className="settings-description">{t('You can back up meetings, notes, transcripts and saved audio in one file.')}</p>
         <div className="settings-backup-actions">
@@ -519,19 +536,51 @@ function Backup({ markdownBackupDir, onMarkdownBackupChange, onImported }: { mar
               {markdownBackupDir || t('Save an updated Markdown copy of each meeting (Obsidian, Dropbox, Google Drive).')}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {markdownBackupDir && (
-              <button type="button" data-testid="markdown-backup-clear" disabled={!!busy} className="workspace-button settings-action"
-                onClick={() => { void window.cakapp.settings.clearMarkdownBackupDir().then(() => onMarkdownBackupChange(undefined)) }}>
-                {t('Turn off')}
-              </button>
+              <>
+                <button type="button" data-testid="markdown-backup-open" disabled={!!busy} className="workspace-button settings-action"
+                  onClick={() => { void window.cakapp.settings.openMarkdownBackupDir() }}>
+                  {t('Open folder')}
+                </button>
+                <button type="button" data-testid="markdown-backup-clear" disabled={!!busy} className="workspace-button settings-action"
+                  onClick={() => { void window.cakapp.settings.clearMarkdownBackupDir().then(() => onMarkdownBackupChange(undefined)) }}>
+                  {t('Turn off')}
+                </button>
+              </>
             )}
             <button id="markdown-backup-pick" type="button" data-testid="markdown-backup-pick" aria-describedby="markdown-backup-desc" disabled={!!busy} className="workspace-button settings-action"
               onClick={() => { void window.cakapp.settings.pickMarkdownBackupDir().then((dir) => { if (dir) onMarkdownBackupChange(dir) }) }}>
-              {t('Choose folder')}
+              {markdownBackupDir ? t('Change') : t('Choose folder')}
             </button>
           </div>
         </div>
+        {markdownBackupDir && (
+          <>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <p className="settings-label">{t('Save existing meetings')}</p>
+                <p className="settings-description">{t('Write Markdown copies for meetings recorded before turning this on.')}</p>
+              </div>
+              <button type="button" data-testid="markdown-backup-sync" disabled={!!busy} className="workspace-button settings-action"
+                onClick={() => { setBusy('sync'); void window.cakapp.settings.syncMarkdownBackup().finally(() => setBusy(null)) }}>
+                {busy === 'sync' ? t('Saving…') : t('Save existing meetings')}
+              </button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor="markdown-backup-audio" className="settings-label">{t('Save audio recordings to backup folder')}</label>
+                <p id="markdown-backup-audio-desc" className="settings-description">{t('Copy meeting audio into the backup folder and link it in each Markdown note.')}</p>
+              </div>
+              <button id="markdown-backup-audio" data-testid="markdown-backup-audio-toggle" role="switch" aria-checked={markdownBackupAudio} aria-describedby="markdown-backup-audio-desc"
+                disabled={!!busy} className="settings-toggle" onClick={() => {
+                  const next = !markdownBackupAudio
+                  onMarkdownBackupAudioChange(next)
+                  void window.cakapp.settings.setMarkdownBackupAudio(next)
+                }}><span className="settings-toggle-knob" /></button>
+            </div>
+          </>
+        )}
       </div>
     </>
   )
