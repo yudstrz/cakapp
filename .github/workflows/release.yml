@@ -181,15 +181,28 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node -e "
-            const fs = require('fs');
-            const arm = fs.readFileSync('mac-meta/latest-mac-arm64/latest-mac.yml', 'utf8');
-            const x64 = fs.readFileSync('mac-meta/latest-mac-x86_64/latest-mac.yml', 'utf8');
-            const extract = (yml) => {
-              const m = yml.match(/files:\r?\n((?:  - [\s\S]*?)?)(?=\r?\n[a-zA-Z]+:)/);
-              return m ? m[1] : '';
-            };
-            const merged = arm.replace(/(files:\r?\n)(?:  - [\s\S]*?)?(?=\r?\n[a-zA-Z]+:)/, (_, h) => h + extract(arm) + '\n' + extract(x64));
-            fs.writeFileSync('latest-mac.yml', merged);
-          "
+          node <<'EOF'
+          const fs = require('fs');
+          const arm = fs.readFileSync('mac-meta/latest-mac-arm64/latest-mac.yml', 'utf8');
+          const x64 = fs.readFileSync('mac-meta/latest-mac-x86_64/latest-mac.yml', 'utf8');
+          const pick = (yml, arch) => {
+            const m = yml.match(/files:\r?\n([\s\S]*?)(?=\r?\npath:)/);
+            if (!m) return [];
+            return m[1]
+              .split(/\r?\n(?=\s*- url: )/)
+              .map((s) => s.trimEnd())
+              .filter((b) => b.includes('-' + arch + '.'));
+          };
+          const entries = [...pick(arm, 'arm64'), ...pick(x64, 'x64')];
+          const armZip = entries.find((b) => b.includes('arm64.zip')) || entries[0] || '';
+          const armUrl = (armZip.match(/url:\s*(\S+)/) || [])[1];
+          const armSha = (armZip.match(/sha512:\s*(\S+)/) || [])[1];
+          let merged = arm.replace(/(files:\r?\n)[\s\S]*?(?=\r?\npath:)/, (_, h) => h + entries.join('\n'));
+          if (armUrl && armSha) {
+            merged = merged
+              .replace(/^path:\s*\S+/m, 'path: ' + armUrl)
+              .replace(/^sha512:\s*\S+/m, 'sha512: ' + armSha);
+          }
+          fs.writeFileSync('latest-mac.yml', merged);
+          EOF
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" latest-mac.yml --clobber
