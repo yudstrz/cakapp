@@ -184,7 +184,7 @@ jobs:
           node -e "
             const fs = require('fs');
             const arm = fs.readFileSync('mac-meta/latest-mac-arm64/latest-mac.yml', 'utf8');
-            const x64 = fs.readFileSync('mac-meta/latest-mac-x64/latest-mac.yml', 'utf8');
+            const x64 = fs.readFileSync('mac-meta/latest-mac-x86_64/latest-mac.yml', 'utf8');
             const extract = (yml) => {
               const m = yml.match(/files:\r?\n((?:  - [\s\S]*?)?)(?=\r?\n[a-zA-Z]+:)/);
               return m ? m[1] : '';
