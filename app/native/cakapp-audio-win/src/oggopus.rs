@@ -186,9 +186,34 @@ pub fn remux_parts(parts: &[(&Path, u64)], out_path: &Path) -> Option<u64> {
     if loaded.is_empty() {
         return None;
     }
-    let enc = Encoder::new()?;
+    let mut enc = Encoder::new()?;
     let silence = enc.encode(&[0.0; FRAME])?;
     let head_preskip = if loaded[0].start == 0 { loaded[0].preskip } else { enc.lookahead() as u64 };
+
+    let mut queue: Vec<(&[u8], u64)> = Vec::new();
+    let mut acc = 0u64;
+    let mut final_real = 0u64;
+    for (idx, part) in loaded.iter().enumerate() {
+        let written_real = acc as i64 - head_preskip as i64;
+        let part_preskip = if idx == 0 && part.start == 0 { head_preskip } else { part.preskip };
+        let target = part.start as i64;
+        if written_real + part_preskip as i64 > target + FRAME as i64 {
+            return None;
+        }
+        while (acc as i64 - head_preskip as i64) + part_preskip as i64 + (FRAME as i64 / 2) < target {
+            queue.push((&silence, FRAME as u64));
+            acc += FRAME as u64;
+        }
+        for pkt in &part.packets {
+            let n = packet_samples(pkt)?;
+            queue.push((pkt, n));
+            acc += n;
+        }
+        final_real = final_real.max(part.start + part.real);
+    }
+    if queue.is_empty() {
+        return None;
+    }
 
     let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(out_path).ok()?;
     let mut pages = PageWriter::new(serial());
@@ -199,41 +224,23 @@ pub fn remux_parts(parts: &[(&Path, u64)], out_path: &Path) -> Option<u64> {
     file.write_all(&hdr).ok()?;
 
     let mut encoded = 0u64;
-    let mut final_real = 0u64;
-    let mut emit = |pkt: &[u8], samples: u64| -> io::Result<()> {
+    let total_packets = queue.len();
+    for (i, (pkt, samples)) in queue.into_iter().enumerate() {
         if !pages.fits(pkt.len()) {
             let page = pages.page(encoded as i64, 0);
-            file.write_all(&page)?;
+            file.write_all(&page).ok()?;
         }
         pages.add(pkt);
         encoded += samples;
-        if pages.packets() >= PAGE_PACKETS {
+        if i + 1 == total_packets {
+            let eos_granule = (head_preskip + final_real).min(encoded) as i64;
+            let last_page = pages.page(eos_granule, ogg::EOS);
+            file.write_all(&last_page).ok()?;
+        } else if pages.packets() >= PAGE_PACKETS {
             let page = pages.page(encoded as i64, 0);
-            file.write_all(&page)?;
+            file.write_all(&page).ok()?;
         }
-        Ok(())
-    };
-
-    for (idx, part) in loaded.iter().enumerate() {
-        let written_real = encoded as i64 - head_preskip as i64;
-        let part_preskip = if idx == 0 && part.start == 0 { head_preskip } else { part.preskip };
-        let target = part.start as i64;
-        if written_real + part_preskip as i64 > target + FRAME as i64 {
-            return None;
-        }
-        while (encoded as i64 - head_preskip as i64) + part_preskip as i64 + (FRAME as i64 / 2) < target {
-            emit(&silence, FRAME as u64).ok()?;
-        }
-        for pkt in &part.packets {
-            let n = packet_samples(pkt)?;
-            emit(pkt, n).ok()?;
-        }
-        final_real = final_real.max(part.start + part.real);
     }
-
-    let eos_granule = (head_preskip + final_real).min(encoded) as i64;
-    let last_page = pages.page(eos_granule, ogg::EOS);
-    file.write_all(&last_page).ok()?;
     file.sync_all().ok()?;
     Some(final_real)
 }
