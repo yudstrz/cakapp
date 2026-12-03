@@ -105,6 +105,113 @@ fn head(data: &[u8]) -> io::Result<(u8, u64)> {
     Ok((data[9], u16::from_le_bytes([data[10], data[11]]) as u64))
 }
 
+fn packet_samples(p: &[u8]) -> Option<u64> {
+    let toc = *p.first()?;
+    let config = toc >> 3;
+    let frame_samples: u64 = if config >= 16 {
+        match (config - 16) % 4 { 0 => 120, 1 => 240, 2 => 480, _ => 960 }
+    } else if config >= 12 {
+        if config & 1 == 0 { 480 } else { 960 }
+    } else {
+        match config % 4 { 0 => 480, 1 => 960, 2 => 1920, _ => 2880 }
+    };
+    let frames: u64 = match toc & 0x03 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => (*p.get(1)? & 0x3f) as u64,
+    };
+    Some(frames * frame_samples)
+}
+
+/// Stream-copies Ogg Opus parts into one file without decoding audio packets; returns None if fallback re-encode is needed.
+pub fn remux_parts(parts: &[(&Path, u64)], out_path: &Path) -> Option<u64> {
+    if parts.is_empty() { return None }
+    struct PartData { preskip: u64, real: u64, start: u64, packets: Vec<Vec<u8>> }
+    let mut loaded = Vec::with_capacity(parts.len());
+    for &(path, start) in parts {
+        let mut r = PacketReader::new(BufReader::new(File::open(path).ok()?));
+        let first = r.read_packet().ok()??;
+        let (channels, preskip) = head(&first.data).ok()?;
+        if channels != 1 { return None }
+        let mut last_gp = preskip;
+        let mut audio = Vec::new();
+        let mut saw_tags = false;
+        while let Ok(Some(p)) = r.read_packet() {
+            if !saw_tags {
+                saw_tags = true;
+                if p.data.starts_with(b"OpusTags") { continue }
+                return None;
+            }
+            if p.last_in_page() && p.absgp_page() != u64::MAX { last_gp = last_gp.max(p.absgp_page()) }
+            packet_samples(&p.data)?;
+            audio.push(p.data);
+        }
+        if audio.is_empty() { continue }
+        loaded.push(PartData { preskip, real: last_gp.saturating_sub(preskip), start, packets: audio });
+    }
+    if loaded.is_empty() { return None }
+    let mut enc = Encoder::new(RATE as u32, Channels::Mono, Application::Audio).ok()?;
+    enc.set_bitrate(Bitrate::Bits(BITRATE)).ok()?;
+    let mut silence = vec![0u8; 4000];
+    let sil_len = enc.encode_float(&vec![0.0f32; FRAME], &mut silence).ok()?;
+    silence.truncate(sil_len);
+    let head_preskip = if loaded[0].start == 0 { loaded[0].preskip } else { enc.get_lookahead().ok()?.max(0) as u64 };
+
+    let file = File::create(out_path).ok()?;
+    let serial = std::process::id() ^ crate::random_u32();
+    let mut pw = PacketWriter::new(file);
+    let mut h = b"OpusHead".to_vec();
+    h.push(1); h.push(1);
+    h.extend_from_slice(&(head_preskip as u16).to_le_bytes());
+    h.extend_from_slice(&(RATE as u32).to_le_bytes());
+    h.extend_from_slice(&0i16.to_le_bytes()); h.push(0);
+    pw.write_packet(h, serial, PacketWriteEndInfo::EndPage, 0).ok()?;
+    let vendor = b"Cakapp";
+    let mut tags = b"OpusTags".to_vec();
+    tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    tags.extend_from_slice(vendor);
+    tags.extend_from_slice(&0u32.to_le_bytes());
+    pw.write_packet(tags, serial, PacketWriteEndInfo::EndPage, 0).ok()?;
+
+    let mut queue: Vec<(Vec<u8>, u64)> = Vec::new();
+    for (idx, part) in loaded.iter().enumerate() {
+        let cur_encoded: u64 = queue.iter().map(|x| x.1).sum();
+        let written_real = cur_encoded as i64 - head_preskip as i64;
+        let part_preskip = if idx == 0 && part.start == 0 { head_preskip } else { part.preskip };
+        let target = part.start as i64;
+        if written_real + part_preskip as i64 > target + FRAME as i64 { return None }
+        let mut acc = cur_encoded;
+        while (acc as i64 - head_preskip as i64) + part_preskip as i64 + (FRAME as i64 / 2) < target {
+            queue.push((silence.clone(), FRAME as u64));
+            acc += FRAME as u64;
+        }
+        for pkt in &part.packets {
+            let n = packet_samples(pkt)?;
+            queue.push((pkt.clone(), n));
+        }
+    }
+    let final_real = loaded.iter().map(|p| p.start + p.real).max().unwrap_or(0);
+    let total_packets = queue.len();
+    let mut encoded = 0u64;
+    let mut in_page = 0u32;
+    for (i, (pkt, n)) in queue.into_iter().enumerate() {
+        encoded += n;
+        in_page += 1;
+        let is_last = i + 1 == total_packets;
+        let (end, gp) = if is_last {
+            (PacketWriteEndInfo::EndStream, (head_preskip + final_real).min(encoded))
+        } else if in_page >= PACKETS_PER_PAGE {
+            in_page = 0;
+            (PacketWriteEndInfo::EndPage, encoded)
+        } else {
+            (PacketWriteEndInfo::NormalPacket, encoded)
+        };
+        pw.write_packet(pkt, serial, end, gp).ok()?;
+    }
+    pw.inner_mut().sync_data().ok()?;
+    Some(final_real)
+}
+
 pub fn info(path: &Path) -> io::Result<Info> {
     let bytes = std::fs::metadata(path)?.len();
     let mut r = PacketReader::new(BufReader::new(File::open(path)?));

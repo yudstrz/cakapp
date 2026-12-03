@@ -21,7 +21,7 @@ export default function DesktopAppBanner({ hasDesktopMeetings }: { hasDesktopMee
       // Ignore storage error.
     }
     const os = detectVisitorOs(ua);
-    setOsLabel(os === 'mac' ? 'macOS' : os === 'linux' ? 'Linux' : 'Windows');
+    setOsLabel(os === 'mac' || os === 'mac-intel' ? 'macOS' : os === 'linux' ? 'Linux' : 'Windows');
     setVisible(true);
   }, [hasDesktopMeetings]);
 

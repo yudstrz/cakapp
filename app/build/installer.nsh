@@ -44,7 +44,10 @@
   ; Ensure Visual C++ 2015-2022 Redistributable (x64) is present for local notes (node-llama-cpp).
   ${IfNot} ${FileExists} "$SYSDIR\vcruntime140_1.dll"
   ${OrIfNot} ${FileExists} "$SYSDIR\msvcp140.dll"
-    ${If} ${FileExists} "$INSTDIR\resources\vc_redist.x64.exe"
+    ${If} ${FileExists} "$INSTDIR\resources\vc\vc_redist.x64.exe"
+      DetailPrint "Installing Microsoft Visual C++ Redistributable (x64)..."
+      ExecWait '"$INSTDIR\resources\vc\vc_redist.x64.exe" /install /quiet /norestart'
+    ${ElseIf} ${FileExists} "$INSTDIR\resources\vc_redist.x64.exe"
       DetailPrint "Installing Microsoft Visual C++ Redistributable (x64)..."
       ExecWait '"$INSTDIR\resources\vc_redist.x64.exe" /install /quiet /norestart'
     ${ElseIfNot} ${Silent}

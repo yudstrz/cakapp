@@ -106,55 +106,64 @@ pub fn join(dir: &Path) -> i32 {
                 }
             }
         }
-        // decode each part and write it into one new file, padding with silence up to where the part starts
+        // fast path: stream-copy Opus packets without decode/re-encode; fall back to decode+encode if overlapping/non-standard
         let tmp = dir.join(format!("{name}.joined.ogg"));
         let _ = fs::remove_file(&tmp);
-        let mut t = Track::with_file(name, tmp.clone());
-        t.stream = false;
-        t.open_writer();
-        if !t.has_writer() {
-            failed = true;
-            continue;
-        }
-        let mut used = 0;
-        let mut unreadable = false;
-        for (n, file, start) in &parts {
-            let target = (start * 48.0) as i64;
-            t.pad_to(target);
-            if t.pts < target {
-                unreadable = true;
-                break;
-            }
-            let mut wrote_all = true;
-            let got = oggopus::decode(file, |s| {
-                let before = t.pts;
-                t.write(s);
-                wrote_all = t.pts - before == s.len() as i64;
-                wrote_all
-            });
-            if got.is_none() || !wrote_all {
-                out::log(&format!("join: unreadable {} (part {n}); keeping all parts", file.display()));
-                unreadable = true;
-                break;
-            }
-            used += 1;
-        }
-        if unreadable || used == 0 {
-            if used == 0 && !unreadable {
-                out::log(&format!("join: nothing readable for {name}"));
-            }
-            failed = true;
-            t.cancel();
-            continue;
-        }
-        let pts = t.pts;
-        let ok = t.finish();
-        let verified = oggopus::info(&tmp).map(|i| (i.duration_ms * 48.0).round() as u64);
-        if !ok || verified.map_or(true, |d| (d as f64 / 48.0 - pts as f64 / 48.0).abs() > 1000.0) {
-            out::log(&format!("join: could not write the joined file for {name}"));
-            failed = true;
+        let remux_inputs: Vec<(&Path, u64)> = parts.iter().map(|p| (p.1.as_path(), (p.2 * 48.0).round() as u64)).collect();
+        let remux_ok = oggopus::remux_parts(&remux_inputs, &tmp).and_then(|pts| {
+            let verified = oggopus::info(&tmp).map(|i| (i.duration_ms * 48.0).round() as u64)?;
+            ((verified as f64 / 48.0 - pts as f64 / 48.0).abs() <= 1000.0).then_some(())
+        }).is_some();
+        if !remux_ok {
             let _ = fs::remove_file(&tmp);
-            continue;
+            // decode each part and write it into one new file, padding with silence up to where the part starts
+            let mut t = Track::with_file(name, tmp.clone());
+            t.stream = false;
+            t.open_writer();
+            if !t.has_writer() {
+                failed = true;
+                continue;
+            }
+            let mut used = 0;
+            let mut unreadable = false;
+            for (n, file, start) in &parts {
+                let target = (start * 48.0) as i64;
+                t.pad_to(target);
+                if t.pts < target {
+                    unreadable = true;
+                    break;
+                }
+                let mut wrote_all = true;
+                let got = oggopus::decode(file, |s| {
+                    let before = t.pts;
+                    t.write(s);
+                    wrote_all = t.pts - before == s.len() as i64;
+                    wrote_all
+                });
+                if got.is_none() || !wrote_all {
+                    out::log(&format!("join: unreadable {} (part {n}); keeping all parts", file.display()));
+                    unreadable = true;
+                    break;
+                }
+                used += 1;
+            }
+            if unreadable || used == 0 {
+                if used == 0 && !unreadable {
+                    out::log(&format!("join: nothing readable for {name}"));
+                }
+                failed = true;
+                t.cancel();
+                continue;
+            }
+            let pts = t.pts;
+            let ok = t.finish();
+            let verified = oggopus::info(&tmp).map(|i| (i.duration_ms * 48.0).round() as u64);
+            if !ok || verified.map_or(true, |d| (d as f64 / 48.0 - pts as f64 / 48.0).abs() > 1000.0) {
+                out::log(&format!("join: could not write the joined file for {name}"));
+                failed = true;
+                let _ = fs::remove_file(&tmp);
+                continue;
+            }
         }
         let main = dir.join(format!("{name}.ogg"));
         // every exact input is kept before anything is replaced

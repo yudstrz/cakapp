@@ -389,10 +389,11 @@ function Turn({ turn, chat, panel, showCopy, improvedAsk, onSource, onRetry, ret
   const prefix = panel ? 'chat' : 'chat-page'
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(timer) }, [copied])
   useEffect(() => {
+    if (turn.status === 'waiting') { setSteps([]); return }
     if (!improvedAsk || !turn.step) return
     const label = stepText(turn.step, 0)
     setSteps((prev) => (prev.at(-1) === label ? prev : [...prev, label]))
-  }, [improvedAsk, turn.step])
+  }, [improvedAsk, turn.step, turn.status])
   return <div data-testid={`${prefix}-turn`} data-status={turn.status} data-show-copy={showCopy || undefined} className="ask-turn">
     <p className="ask-question" data-testid={`${prefix}-question`}>{turn.question}</p>
     {improvedAsk && steps.length > 0 && (

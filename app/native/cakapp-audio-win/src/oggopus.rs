@@ -130,6 +130,114 @@ fn preskip_of(head: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([head[10], head[11]]))
 }
 
+fn packet_samples(p: &[u8]) -> Option<u64> {
+    let toc = *p.first()?;
+    let config = toc >> 3;
+    let frame_samples: u64 = if config >= 16 {
+        match (config - 16) % 4 { 0 => 120, 1 => 240, 2 => 480, _ => 960 }
+    } else if config >= 12 {
+        if config & 1 == 0 { 480 } else { 960 }
+    } else {
+        match config % 4 { 0 => 480, 1 => 960, 2 => 1920, _ => 2880 }
+    };
+    let frames: u64 = match toc & 0x03 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => (*p.get(1)? & 0x3f) as u64,
+    };
+    Some(frames * frame_samples)
+}
+
+/// Stream-copies Ogg Opus parts into one file without decoding audio packets; returns None if fallback re-encode is needed.
+pub fn remux_parts(parts: &[(&Path, u64)], out_path: &Path) -> Option<u64> {
+    if parts.is_empty() {
+        return None;
+    }
+    struct PartData {
+        preskip: u64,
+        real: u64,
+        start: u64,
+        packets: Vec<Vec<u8>>,
+    }
+    let mut loaded = Vec::with_capacity(parts.len());
+    for &(path, start) in parts {
+        let b = std::fs::read(path).ok()?;
+        let ps = ogg::pages(&b);
+        let packets = ogg::packets(&ps);
+        let h = packets.first()?;
+        if h.len() < 19 || h[9] != 1 {
+            return None;
+        }
+        let preskip = preskip_of(h)? as u64;
+        if packets.len() < 2 || packets[1].get(..8)? != b"OpusTags" {
+            return None;
+        }
+        let last = ps.iter().rev().find(|p| p.granule > 0).map(|p| p.granule as u64).unwrap_or(preskip);
+        let real = last.saturating_sub(preskip);
+        let audio: Vec<Vec<u8>> = packets[2..].iter().map(|p| p.to_vec()).collect();
+        if audio.is_empty() {
+            continue;
+        }
+        for p in &audio {
+            packet_samples(p)?;
+        }
+        loaded.push(PartData { preskip, real, start, packets: audio });
+    }
+    if loaded.is_empty() {
+        return None;
+    }
+    let enc = Encoder::new()?;
+    let silence = enc.encode(&[0.0; FRAME])?;
+    let head_preskip = if loaded[0].start == 0 { loaded[0].preskip } else { enc.lookahead() as u64 };
+
+    let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(out_path).ok()?;
+    let mut pages = PageWriter::new(serial());
+    pages.add(&head(head_preskip as u16));
+    let mut hdr = pages.page(0, ogg::BOS);
+    pages.add(&tags());
+    hdr.extend(pages.page(0, 0));
+    file.write_all(&hdr).ok()?;
+
+    let mut encoded = 0u64;
+    let mut final_real = 0u64;
+    let mut emit = |pkt: &[u8], samples: u64| -> io::Result<()> {
+        if !pages.fits(pkt.len()) {
+            let page = pages.page(encoded as i64, 0);
+            file.write_all(&page)?;
+        }
+        pages.add(pkt);
+        encoded += samples;
+        if pages.packets() >= PAGE_PACKETS {
+            let page = pages.page(encoded as i64, 0);
+            file.write_all(&page)?;
+        }
+        Ok(())
+    };
+
+    for (idx, part) in loaded.iter().enumerate() {
+        let written_real = encoded as i64 - head_preskip as i64;
+        let part_preskip = if idx == 0 && part.start == 0 { head_preskip } else { part.preskip };
+        let target = part.start as i64;
+        if written_real + part_preskip as i64 > target + FRAME as i64 {
+            return None;
+        }
+        while (encoded as i64 - head_preskip as i64) + part_preskip as i64 + (FRAME as i64 / 2) < target {
+            emit(&silence, FRAME as u64).ok()?;
+        }
+        for pkt in &part.packets {
+            let n = packet_samples(pkt)?;
+            emit(pkt, n).ok()?;
+        }
+        final_real = final_real.max(part.start + part.real);
+    }
+
+    let eos_granule = (head_preskip + final_real).min(encoded) as i64;
+    let last_page = pages.page(eos_granule, ogg::EOS);
+    file.write_all(&last_page).ok()?;
+    file.sync_all().ok()?;
+    Some(final_real)
+}
+
 /// Length from the last intact page's granule position; None when it is not an Ogg Opus file
 pub fn info(path: &Path) -> Option<Info> {
     let b = std::fs::read(path).ok()?;

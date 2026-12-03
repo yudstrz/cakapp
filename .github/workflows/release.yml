@@ -56,11 +56,13 @@ jobs:
           - os: macos-latest
             name: macOS (Apple Silicon)
             macArch: arm64
+            publishFlag: --publish always
             # no certificate yet: CSC_IDENTITY_AUTO_DISCOVERY=false leaves the app unsigned (scripts/sign.cjs), and so is the disk image
             builder: --mac --arm64 -c.dmg.sign=false
           - os: macos-latest
             name: macOS (Intel)
             macArch: x86_64
+            publishFlag: --publish never
             builder: --mac --x64 -c.dmg.sign=false
     steps:
       - name: Checkout repository
@@ -127,15 +129,67 @@ jobs:
             test "$size" -ge 10240 || { echo "Helper $n$ext is a stub ($size bytes)"; exit 1; }
           done
 
+      - name: Download Visual C++ Redistributable (x64) for Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force app/resources/vc | Out-Null
+          $out = "app/resources/vc/vc_redist.x64.exe"
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $out
+          $sig = Get-AuthenticodeSignature $out
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Microsoft Corporation*') {
+            Remove-Item $out -Force
+            throw "Invalid Microsoft Authenticode signature on vc_redist.x64.exe: $($sig.Status)"
+          }
+
       - name: Package and upload to the release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # never look for a signing certificate on this runner
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm --filter @cakapp/app exec electron-builder ${{ matrix.builder }} --publish always
+        run: |
+          pnpm --filter @cakapp/app exec electron-builder ${{ matrix.builder }} ${{ matrix.publishFlag || '--publish always' }}
+          if [ "${{ matrix.macArch }}" = "x86_64" ]; then
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" app/dist/Cakapp-macos-x64.* --clobber
+          fi
+
+      - name: Upload macOS update metadata for merge
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: latest-mac-${{ matrix.macArch }}
+          path: app/dist/latest-mac.yml
 
       - name: List what was built
         if: always()
         shell: bash
         run: ls -lh app/dist | grep -E 'Cakapp|latest' || true
+
+  finalize-mac:
+    name: Merge dual-arch latest-mac.yml
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS update metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: latest-mac-*
+          path: mac-meta
+
+      - name: Merge arm64 and x64 latest-mac.yml and upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const arm = fs.readFileSync('mac-meta/latest-mac-arm64/latest-mac.yml', 'utf8');
+            const x64 = fs.readFileSync('mac-meta/latest-mac-x64/latest-mac.yml', 'utf8');
+            const extract = (yml) => {
+              const m = yml.match(/files:\r?\n((?:  - [\s\S]*?)?)(?=\r?\n[a-zA-Z]+:)/);
+              return m ? m[1] : '';
+            };
+            const merged = arm.replace(/(files:\r?\n)(?:  - [\s\S]*?)?(?=\r?\n[a-zA-Z]+:)/, (_, h) => h + extract(arm) + '\n' + extract(x64));
+            fs.writeFileSync('latest-mac.yml', merged);
+          "
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" latest-mac.yml --clobber

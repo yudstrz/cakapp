@@ -67,32 +67,41 @@ pub fn join_parts(dir: &Path) -> i32 {
                 }
             }
         }
-        // decode each part and write it into one new file, with silence up to where each part starts
+        // fast path: stream-copy Opus packets without decode/re-encode; fall back to decode+encode if needed
         let tmp = dir.join(format!("{name}.joined.{EXT}"));
         let _ = fs::remove_file(&tmp);
-        let mut out = Track::file(name, tmp.clone());
-        if !out.open_writer() { failed = true; continue }
-        let (mut used, mut unreadable) = (0, false);
-        for (k, url, start_ms) in &parts {
-            let target = (start_ms * 48.0) as u64;
-            out.pad_to(target);
-            if out.pts < target { unreadable = true; break }
-            let r = ogg_opus::decode(url, |s| {
-                let before = out.pts;
-                out.write(s);
-                if out.pts - before != s.len() as u64 { return Err(io::Error::new(io::ErrorKind::Other, "write failed")) }
-                Ok(())
-            });
-            if let Err(e) = r { eprintln!("join: unreadable part {k} ({}): {e}; keeping all parts", url.display()); unreadable = true; break }
-            used += 1;
+        let remux_inputs: Vec<(&Path, u64)> = parts.iter().map(|p| (p.1.as_path(), (p.2 * 48.0).round() as u64)).collect();
+        let remux_ok = ogg_opus::remux_parts(&remux_inputs, &tmp).and_then(|written| {
+            let verified = ogg_opus::info(&tmp).ok().map(|i| i.samples)?;
+            ((verified as f64 - written as f64).abs() / 48.0 <= 1000.0).then_some(())
+        }).is_some();
+        if !remux_ok {
+            let _ = fs::remove_file(&tmp);
+            // decode each part and write it into one new file, with silence up to where each part starts
+            let mut out = Track::file(name, tmp.clone());
+            if !out.open_writer() { failed = true; continue }
+            let (mut used, mut unreadable) = (0, false);
+            for (k, url, start_ms) in &parts {
+                let target = (start_ms * 48.0) as u64;
+                out.pad_to(target);
+                if out.pts < target { unreadable = true; break }
+                let r = ogg_opus::decode(url, |s| {
+                    let before = out.pts;
+                    out.write(s);
+                    if out.pts - before != s.len() as u64 { return Err(io::Error::new(io::ErrorKind::Other, "write failed")) }
+                    Ok(())
+                });
+                if let Err(e) = r { eprintln!("join: unreadable part {k} ({}): {e}; keeping all parts", url.display()); unreadable = true; break }
+                used += 1;
+            }
+            if unreadable { failed = true; out.cancel(); continue }
+            if used == 0 { eprintln!("join: nothing readable for {name}"); failed = true; out.cancel(); continue }
+            let written = out.pts;
+            let finished = out.finish();
+            let verified = ogg_opus::info(&tmp).ok().map(|i| i.samples);
+            let ok = finished && verified.map(|d| (d as f64 - written as f64).abs() / 48.0 <= 1000.0).unwrap_or(false);
+            if !ok { eprintln!("join: could not write the joined file for {name}"); failed = true; let _ = fs::remove_file(&tmp); continue }
         }
-        if unreadable { failed = true; out.cancel(); continue }
-        if used == 0 { eprintln!("join: nothing readable for {name}"); failed = true; out.cancel(); continue }
-        let written = out.pts;
-        let finished = out.finish();
-        let verified = ogg_opus::info(&tmp).ok().map(|i| i.samples);
-        let ok = finished && verified.map(|d| (d as f64 - written as f64).abs() / 48.0 <= 1000.0).unwrap_or(false);
-        if !ok { eprintln!("join: could not write the joined file for {name}"); failed = true; let _ = fs::remove_file(&tmp); continue }
         let main = dir.join(format!("{name}.{EXT}"));
         let r: io::Result<()> = (|| {
             // every exact input is kept before anything is replaced

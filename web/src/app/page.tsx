@@ -99,7 +99,7 @@ export default function HomePage() {
                 <div
                   key={line.id}
                   className={`rounded-lg px-3 py-2 text-xs ${
-                    i === 0 ? 'border-l-2 border-primary bg-accent-soft text-ink' : 'border border-line bg-paper text-written'
+                    i === 0 ? 'border border-primary/40 bg-accent-soft text-ink' : 'border border-line bg-paper text-written'
                   }`}
                 >
                   <p className="font-semibold text-[11px] text-accent">{line.speaker}</p>

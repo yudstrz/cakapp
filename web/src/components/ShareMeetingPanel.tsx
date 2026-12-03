@@ -246,7 +246,7 @@ export default function ShareMeetingPanel({
       {/* Floating Modal Backdrop */}
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}
@@ -256,7 +256,7 @@ export default function ShareMeetingPanel({
             role="dialog"
             aria-modal="true"
             aria-labelledby="share-dialog-title"
-            className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-card shadow-2xl p-5 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200"
+            className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-card shadow-lg p-5 sm:p-7 space-y-5"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-line">
