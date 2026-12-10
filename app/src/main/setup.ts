@@ -301,10 +301,15 @@ export class SetupController {
     try { await this.run() } finally { this.busy = false }
   }
 
-  /** Retry setup, start deferred first-run local setup, wake the first-model wait, or retry the bigger model. */
+  /** Retry setup, start deferred/optional local setup from Cloud-only mode, wake the first-model wait, or retry the bigger model. */
   async retry() {
-    if (this._state.phase === 'error' || (this._state.phase === 'checking' && !this.busy && !this.paths)) {
-      if (this._state.phase === 'error') this.recheck = true
+    if (
+      this._state.phase === 'error' ||
+      (this._state.phase === 'checking' && !this.busy && !this.paths) ||
+      (this._state.phase === 'ready' && !this.paths?.asr && !this.busy)
+    ) {
+      if (this._state.phase !== 'checking') this.recheck = true
+      if (!this.paths?.asr) this.paths = undefined
       return this.start()
     }
     if (this.retryNotes) { this.retryNotes(); return }

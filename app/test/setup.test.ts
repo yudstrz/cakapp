@@ -877,4 +877,16 @@ describe('optional better notes model', () => {
     expect(c.state.fraction).toBe(1)
     expect(existsSync(join(root, 'asr', name(turboUrl) + '.part'))).toBe(false)
   })
+
+  it('starts downloading optional local models when retry() is called after Cloud-only startup', async () => {
+    const { c } = setup({ notesPreference: { load: () => false, save: () => {} } })
+    await c.useCloudModeOnly()
+    expect(c.state.phase).toBe('ready')
+    expect(c.installed()?.asr).toBe('')
+
+    await c.retry()
+    await c.idle()
+    expect(c.installed()?.asr).toBeTruthy()
+    expect(c.notesPath()).toBeTruthy()
+  })
 })
