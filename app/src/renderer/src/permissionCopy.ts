@@ -49,7 +49,7 @@ export function finishSetupReason(k: PermissionKind): string {
 /** The first run's screens: a short headline and one sentence on why it matters */
 export const screenCopy = (id: 'welcome' | PermissionKind | 'ready'): { title: string; text: string } => {
   switch (id) {
-    case 'welcome': return { title: t('Take note.'), text: t('Cakapp records calls without joining them and writes summaries on your computer afterward.') }
+    case 'welcome': return { title: t('Take note.'), text: t('Cakapp records calls without joining them and summarizes them with Cloud AI right away.') }
     case 'mic': return { title: t('Microphone'), text: t('Allow microphone access to transcribe your voice.') }
     case 'systemAudio': return { title: t('Call audio'), text: t('The permission may mention your screen. Only sound is recorded to transcribe the other speakers.') }
     case 'calendar': return { title: t('Your calendar'), text: t("You can use calendar events to add meeting titles and attendees to your notes.") }
