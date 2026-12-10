@@ -48,14 +48,15 @@ const ZOOM = [
 ] as const
 const low = (s: string) => s.normalize('NFKC').toLocaleLowerCase().trim()
 const AUDIO = new Set(ZOOM.flatMap((l) => [low(l[0]), low(l[1])]))
+const UNMUTED = new Set(ZOOM.map((l) => low(l[0])))
 const ACTIVE = new Set(ZOOM.map((l) => low(l[2])))
 const TALKING = ZOOM.map((l) => l[3].normalize('NFKC').replace(/\s*[:：]$/, ''))
 const LISTS = new Set(ZOOM.map((l) => low(l[4])))
 const SELF = new Set(ZOOM.map((l) => low(l[5]).replace(/[()]/g, '')))
 /** other things Zoom appends to a tile, which say nothing about who it is */
-const OTHER_STATUS = /^(video (on|off)|hand (raised|lowered)|raised hand|screen sharing.*|pinned|spotlighted)$/i
+const OTHER_STATUS = /^(video (on|off)|hand (raised|lowered)|raised hand|screen sharing.*|pinned|spotlighted|host|co-host)$/i
 /** Zoom tile statuses that still identify a participant even without computer audio */
-const NO_AUDIO_OR_DIALIN = /^(no audio|telephone.*)$/i
+const NO_AUDIO_OR_DIALIN = /^(no audio|audio muted|audio off|using phone|call[- ]?in|dial[- ]?in|telephone.*)$/i
 /** Zoom's own tags after a name, alone or together ("(Host, me)"): never part of it */
 const TAG = 'me|host|co-host|guest|interpreter|participant id: [^),]*|ich|yo|moi|io|eu|ik|jag|自分|我'
 const ZOOM_TAGS = new RegExp(`\\s*[(（]\\s*(?:${TAG})(?:\\s*[,，、]\\s*(?:${TAG}))*\\s*[)）]\\s*$`, 'i')
@@ -69,7 +70,8 @@ const tagsOf = (raw: string): string[] => {
 
 const ZOOM_CAPTION_CONTAINER = /\b(?:closed )?captions?\b|\bsubtitles?\b|\blive transcript\b/i
 const isLikelyZoomName = (name: string): boolean => {
-  if (/^\+?[\d\s()-]{6,20}$/.test(name) && /\d{4,}/.test(name.replace(/\D/g, ''))) return true
+  if (/^\+?[\d\s()-]{6,32}$/.test(name) && /\d{4,}/.test(name.replace(/\D/g, ''))) return true
+  if (/\((?:dial[- ]?in|phone|telephone)\)$/i.test(name)) return true
   const words = name.split(/\s+/).filter(Boolean)
   if (name.length < 2 || name.length > 60 || words.length > 5) return false
   if (/\d|[?!…]|\.\./.test(name)) return false
@@ -84,20 +86,28 @@ const cleanZoom = (raw: string): string | null => {
   return name && !/^participants \(/i.test(name) && isLikelyZoomName(name) ? name : null
 }
 
-/** "Ana Ruiz, Computer audio unmuted, Video off, Active speaker" → Ana Ruiz, talking; null when it isn't a tile */
-export function zoomTile(description: string): { name: string; talking: boolean } | null {
+function parseZoomTile(description: string): { name: string; talking: boolean; unmuted: boolean } | null {
   const fields = description.normalize('NFKC').split(/,\s*|、/)
-  let talking = false, known = false
+  let talking = false, unmuted = false, known = false
   while (fields.length > 1) {
     const f = low(fields.at(-1)!)
-    if (ACTIVE.has(f)) talking = known = true
-    else if (AUDIO.has(f) || NO_AUDIO_OR_DIALIN.test(f)) known = true
+    if (ACTIVE.has(f)) { talking = known = unmuted = true }
+    else if (AUDIO.has(f) || NO_AUDIO_OR_DIALIN.test(f)) {
+      known = true
+      if (UNMUTED.has(f)) unmuted = true
+    }
     else if (!OTHER_STATUS.test(f)) break
     fields.pop()
   }
   if (!known) return null
   const name = cleanZoom(fields.join(', '))
-  return name ? { name, talking } : null
+  return name ? { name, talking, unmuted } : null
+}
+
+/** "Ana Ruiz, Computer audio unmuted, Video off, Active speaker" → Ana Ruiz, talking; null when it isn't a tile */
+export function zoomTile(description: string): { name: string; talking: boolean } | null {
+  const t = parseZoomTile(description)
+  return t ? { name: t.name, talking: t.talking } : null
 }
 
 // Linux's Zoom Workplace draws each video tile as a push button named "video item <name>", with " Active Speaker"
@@ -115,17 +125,30 @@ export function zoomLinuxTile(name: string): { name: string; talking: boolean } 
   return person && person.length <= 60 ? { name: person, talking } : null
 }
 
-function readZoom(windows: AxWindow[]): CallReading {
-  const speaking: string[] = [], participants: string[] = []
+function readZoom(windows: AxWindow[], withMeta = false): CallReading {
+  const speaking: string[] = [], participants: string[] = [], unmuted: string[] = []
   const linuxTiles: Array<{ name: string; talking: boolean }> = []
   let me: string | null = null
+  let callCount: number | undefined
   for (const w of windows) {
     walk(w.tree, (n, up) => {
       // the words are the description on a Mac and Linux, the name under UI Automation (Windows)
       const tileWords = n.d ?? n.t
       if (TAB_GROUP.has(n.r) && tileWords) {
-        const tile = zoomTile(tileWords)
-        if (tile) { participants.push(tile.name); if (tile.talking) speaking.push(tile.name) }
+        const tile = parseZoomTile(tileWords)
+        if (tile) {
+          participants.push(tile.name)
+          if (tile.talking) speaking.push(tile.name)
+          if (tile.unmuted) unmuted.push(tile.name)
+        }
+      }
+      // Total count announced on Zoom toolbar / participants button ("Participants (5)") for accurate 1:1 vs multi-person detection in fullscreen
+      for (const raw of [n.t, n.d, n.v]) {
+        const cm = raw && /^participants\s*\((\d+)\)$/i.exec(raw.normalize('NFKC').trim())
+        if (cm) {
+          const parsed = Number(cm[1])
+          if (Number.isFinite(parsed) && parsed > 0) callCount = Math.max(callCount ?? 0, parsed)
+        }
       }
       // the Linux Zoom Workplace tile is a push button named "video item <name> [Active Speaker]"
       if (n.r === 'push button' || n.r === 'toggle button') {
@@ -134,22 +157,31 @@ function readZoom(windows: AxWindow[]): CallReading {
           if (tile) { participants.push(tile.name); linuxTiles.push(tile) }
         }
       }
-      // the floating window's "Talking: Name"; AT-SPI labels carry it as their name; skip Zoom caption areas
-      if (STATIC_TEXT.has(n.r) && n.r !== 'caption' && !up.some((a) => ZOOM_CAPTION_CONTAINER.test(a.d ?? a.t ?? ''))) {
-        for (const raw of [n.v, n.t]) {
+      // the floating window's "Talking: Name" (including fullscreen floating bar); AT-SPI labels carry it as their name; skip Zoom caption areas
+      if ((STATIC_TEXT.has(n.r) || n.r === 'AXGroup') && n.r !== 'caption' && !up.some((a) => ZOOM_CAPTION_CONTAINER.test(a.d ?? a.t ?? ''))) {
+        for (const raw of [n.v, n.t, n.d]) {
           if (!raw) continue
           const v = raw.normalize('NFKC')
           for (const key of TALKING) if (v.startsWith(key)) { const name = cleanZoom(v.slice(key.length).replace(/^\s*[:：]\s*/, '')); if (name) speaking.push(name) }
         }
       }
-      // a row of the participants list: its first text is the name, "(me)" on the person using Cakapp
+      // a row of the participants list: its first text is the name, "(me)" on the person using Cakapp; captures raised hand / dial-in / no audio rows too
       if (ROW.has(n.r) && up.some((a) => OUTLINE.has(a.r) && LISTS.has(low(a.d ?? a.t ?? '')))) {
+        const labels: string[] = []
         let text: string | undefined
-        walk(n, (x) => { if (!text && STATIC_TEXT.has(x.r)) text = x.v ?? x.t })
+        walk(n, (x) => {
+          labels.push(...texts(x))
+          if (!text && STATIC_TEXT.has(x.r)) text = x.v ?? x.t
+        })
+        if (!text) text = n.d ?? n.t
         if (!text) return
-        const name = cleanZoom(text)
+        const tile = parseZoomTile(text)
+        const name = tile?.name ?? cleanZoom(text)
         if (!name) return
         participants.push(name)
+        const fullLabel = low(labels.join(', '))
+        if (tile?.unmuted || [...UNMUTED].some((u) => fullLabel.includes(u))) unmuted.push(name)
+        if (tile?.talking) speaking.push(name)
         if (tagsOf(text).some((tag) => SELF.has(tag))) me = name
       }
     })
@@ -157,7 +189,14 @@ function readZoom(windows: AxWindow[]): CallReading {
   // The Linux view always says "Active Speaker" on the tile it is showing, even with one person in the call, so the
   // mark is trusted only with three or more tiles (the same threshold the Mac mark has).
   if (uniq(linuxTiles.map((t) => t.name)).length >= 3) for (const t of linuxTiles) if (t.talking) speaking.push(t.name)
-  return { speaking: uniq(speaking), participants: uniq(participants), me }
+  const uniqUnmuted = uniq(unmuted)
+  return {
+    speaking: uniq(speaking),
+    participants: uniq(participants),
+    me,
+    ...(withMeta && uniqUnmuted.length ? { unmuted: uniqUnmuted } : {}),
+    ...(withMeta && callCount !== undefined ? { callCount } : {}),
+  }
 }
 
 // ---- Google Meet (in Chrome, Arc, Brave, Edge; Safari and Firefox too where they show the same tree) ----
@@ -402,7 +441,9 @@ export function readCall(kind: CallKind, windows: AxWindow[], o: { talkingClasse
 }
 
 export function readCallDetail(kind: CallKind, windows: AxWindow[], o: { talkingClasses?: string[] } = {}): CallReading {
-  return kind === 'teams' ? readTeams(windows, true) : readCall(kind, windows, o)
+  if (kind === 'teams') return readTeams(windows, true)
+  if (kind === 'zoom') return readZoom(windows, true)
+  return readCall(kind, windows, o)
 }
 
 /**

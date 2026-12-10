@@ -157,11 +157,21 @@ export function usePastNotes(folder?: string) {
   useEffect(() => {
     reload()
     let timer: ReturnType<typeof setTimeout> | undefined
-    // notes being written change meetings often: one reload for a burst
-    const later = () => { clearTimeout(timer); timer = setTimeout(reload, 150) }
+    let maxTimer: ReturnType<typeof setTimeout> | undefined
+    const runReload = () => {
+      clearTimeout(timer); timer = undefined
+      clearTimeout(maxTimer); maxTimer = undefined
+      reload()
+    }
+    // notes being written change meetings often: coalesce bursts, with a 500ms max wait so sustained bursts still refresh
+    const later = () => {
+      clearTimeout(timer)
+      timer = setTimeout(runReload, 150)
+      if (!maxTimer) maxTimer = setTimeout(runReload, 500)
+    }
     const off = window.cakapp.meetings.onChange(later)
     const offFolders = window.cakapp.folders.onChange(later)
-    return () => { off(); offFolders(); clearTimeout(timer); seq.current++ }
+    return () => { off(); offFolders(); clearTimeout(timer); clearTimeout(maxTimer); seq.current++ }
   }, [reload, folder])
 
   const next = useCallback(() => {

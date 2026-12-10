@@ -76,8 +76,10 @@ export function hookShare(d: {
   ipcMain.handle('share:copy', async (_e, id: unknown, what: unknown, side: unknown): Promise<'copied' | 'nothing' | 'failed'> => {
     if (typeof id !== 'string' || (what !== 'notes' && what !== 'transcript')) return 'nothing'
     const notes = what === 'notes' ? notesOf(d.store, id, side) : null
+    const m = notes?.summary ? d.store.meeting(id) : undefined
+    const meta = m ? { title: m.title, startedAt: m.startedAt, attendees: m.attendees } : undefined
     const data = notes
-      ? toClipboard(notes.md, notes.summary && d.includeRecordingCredit())
+      ? toClipboard(notes.md, notes.summary && d.includeRecordingCredit(), meta)
       : transcriptClipboard(d.store.segments(id))
     if (!data.text.trim()) return 'nothing'
     try {

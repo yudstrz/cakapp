@@ -91,15 +91,34 @@ function useFocus(ref: RefObject<HTMLButtonElement | null>, deps: unknown[]) {
   useEffect(() => { ref.current?.focus() }, deps)
 }
 
-/** What Cakapp is, in the website's words */
+/** What Cakapp is, Cloud-first by default with 0 MB downloads; local AI stays optional in Settings. */
 function Welcome({ state, progress, onDone }: { state: SetupState; progress: Progress; onDone(): void }) {
   const c = screenCopy('welcome')
+  const [starting, setStarting] = useState(false)
   const primary = useRef<HTMLButtonElement>(null)
   useFocus(primary, [])
+  const start = async () => {
+    if (starting) return
+    setStarting(true)
+    try {
+      await window.cakapp.setup.cancelAll?.()
+    } catch { /* Onboarding continues even if optional IPC rejects */ }
+    setStarting(false)
+    onDone()
+  }
   return (
     <Layout
       testId="intro-page" step="welcome" motionKey="welcome" art={<WelcomeArt />} title={c.title} text={c.text} progress={progress} state={state}
-      actions={<button ref={primary} data-testid="intro-next" onClick={onDone} className="ob-button primary no-drag">{t('Get started')}</button>}
+      note={
+        <div className="ob-ai-card" data-selected="true" data-testid="onboarding-cloud-badge">
+          <div className="ob-ai-card-head">
+            <strong>{t('Cloud AI ready')}</strong>
+            <span className="ob-ai-badge recommended">{t('0 MB download')}</span>
+          </div>
+          <p>{t('Fast and ready immediately via Cloud AI. Optional offline local models are available anytime in Settings.')}</p>
+        </div>
+      }
+      actions={<button ref={primary} data-testid="intro-next" disabled={starting} onClick={() => void start()} className="ob-button primary no-drag">{t('Get started')}</button>}
     />
   )
 }
@@ -198,26 +217,40 @@ function GuideNote({ kind }: { kind: PermissionKind }) {
   )
 }
 
-/** Speech setup: no choices to make. Home takes over when recording is ready; the notes model can arrive later. */
+/** Speech setup with explicit Cancel / Use Cloud AI escape hatch if user doesn't want to wait for local downloads. */
 function Ready({ state }: { state: SetupState }) {
   const [shown, setShown] = useState(0)
+  const [cancelling, setCancelling] = useState(false)
   const pct = Math.floor(shown * 100 + 1e-8)
   const error = state.phase === 'error'
   const c = screenCopy('ready')
+  const cancelToCloud = async () => {
+    if (cancelling) return
+    setCancelling(true)
+    try { await window.cakapp.setup.cancelAll?.() } finally { setCancelling(false) }
+  }
   return (
     <Layout
       testId="setup-ready" motionKey={error ? 'error' : 'ready'} art={<ReadyArt fraction={state.fraction} paused={error} onShown={setShown} />}
       title={error ? t("Couldn't finish setting up") : c.title} text={error ? state.message ?? '' : c.text} textTestId={error ? 'setup-error' : undefined}
       actions={error ? (
-        <button data-testid="setup-retry" className="ob-button primary no-drag" onClick={() => void window.cakapp.setup.retry()}>{t('Try again')}</button>
+        <>
+          <button data-testid="setup-retry" className="ob-button primary no-drag" onClick={() => void window.cakapp.setup.retry()}>{t('Try again')}</button>
+          <button type="button" data-testid="setup-cancel" disabled={cancelling} className="text-action no-drag" onClick={() => void cancelToCloud()}>{t('Use Cloud AI instead')}</button>
+        </>
       ) : (
-        <div className="ob-progress">
-          <div data-testid="setup-progress" role="progressbar" aria-label={transcriptionPhase(state)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="ob-progress-track">
-            <div className="ob-progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+        <div className="ob-progress-stack">
+          <div className="ob-progress">
+            <div data-testid="setup-progress" role="progressbar" aria-label={transcriptionPhase(state)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="ob-progress-track">
+              <div className="ob-progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+            </div>
+            <p role="status" data-testid="setup-percent" className="ob-progress-label tabular-nums">
+              <span>{transcriptionPhase(state)}</span><span className="ob-progress-percent">{transcriptionPercent({ ...state, fraction: shown + Number.EPSILON })}</span>
+            </p>
           </div>
-          <p role="status" data-testid="setup-percent" className="ob-progress-label tabular-nums">
-            <span>{transcriptionPhase(state)}</span><span className="ob-progress-percent">{transcriptionPercent({ ...state, fraction: shown + Number.EPSILON })}</span>
-          </p>
+          <button type="button" data-testid="setup-cancel" disabled={cancelling} className="workspace-button no-drag" onClick={() => void cancelToCloud()}>
+            {cancelling ? t('Cancelling…') : t('Cancel & use Cloud AI')}
+          </button>
         </div>
       )}
     />

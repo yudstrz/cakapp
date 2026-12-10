@@ -60,7 +60,7 @@ export async function hookMcp(d: {
   const launch = launchCommand(process.platform, app.isPackaged, process.execPath, process.env)
   if (launch) { try { writeWhole(join(d.profile, LAUNCH_FILE), launch) } catch (e) { console.error('mcp: could not record how to open Cakapp', e) } }
   const copy = copyHelper(d.profile)
-  const status = () => ({ enabled: d.enabled(), changes: d.changesEnabled(), clients: server?.clients() ?? [], command: copy ?? mcpHelperPath() })
+  const status = () => ({ enabled: d.enabled(), changes: d.changesEnabled(), clients: server?.clients() ?? [], command: copy ?? mcpHelperPath(), npxCommand: 'npx -y @cakapp/mcp' })
   ipcMain.handle('mcp:status', status)
   ipcMain.handle('mcp:set', (_e, on: unknown) => { d.setEnabled(on === true); return status() })
   ipcMain.handle('mcp:set-changes', (_e, on: unknown) => { d.setChangesEnabled(on === true); return status() })

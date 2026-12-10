@@ -49,14 +49,15 @@ export function missing(st: PermissionStatus, kinds: readonly PermissionKind[] =
   return [...list.filter((m) => m.essential), ...list.filter((m) => !m.essential)]
 }
 
-/** Home's "Finish setup": what is missing, unless the person put away exactly this (or more); something new brings it back */
+/** Home's "Finish setup": what is missing; essential items stay shown until granted, optional ones can be dismissed until something new goes missing */
 export function nudge(st: PermissionStatus, dismissed: readonly PermissionKind[], kinds: readonly PermissionKind[] = PERMISSION_KINDS): Missing[] {
   const list = missing(st, kinds)
+  if (list.some((m) => m.essential)) return list
   return list.every((m) => dismissed.includes(m.kind)) ? [] : list
 }
 
 /** The launch screen: only after a short wait, so a quick start never flashes it; once shown, long enough to see */
-export const BOOT = { showAfterMs: 300, minShownMs: 700 }
+export const BOOT = { showAfterMs: 300, minShownMs: 350 }
 /** how much longer the launch screen stays once the app was ready readyAt ms after the page started */
 export function bootHoldMs(readyAt: number): number {
   if (readyAt < BOOT.showAfterMs) return 0

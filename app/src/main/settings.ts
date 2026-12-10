@@ -1,6 +1,18 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
+import type { SummaryTiming, TranscriptionTiming } from '../shared/types'
+import {
+  normalizeDictationLanguage,
+  normalizeDictationPasteMode,
+  normalizeDictationShortcut,
+  normalizeDictationTriggerMode,
+  normalizeDictationVoiceMode,
+  type DictationConfig,
+  type DictationPasteMode,
+  type DictationTriggerMode,
+  type DictationVoiceMode,
+} from '../shared/dictation'
 
 /** theme: light or dark regardless of the system; follows the system when left out. language: the interface's, the computer's when left out */
 export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what the person is called in their meetings; their Mac's full name when left out */ myName?: string
@@ -16,6 +28,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   notesUpgradeSkipped?: boolean
   /** Local offline GGUF notes model download skipped (e.g. Cloud AI mode preferred). */
   localAiSkipped?: boolean
+  /** True after the user picked Cloud vs Local AI mode during onboarding or settings. */
+  aiModeChosen?: boolean
   /** home's Finish setup was put away while these were missing; it comes back only when something else is */
   setupDismissed?: import('./permissions').PermissionKind[]
   /** opens when the Mac starts; off unless the person said yes */
@@ -42,6 +56,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   stopWhenCallEnds?: boolean
   /** a quiet reminder to ask everyone before recording; on unless turned off */
   recordingReminder?: boolean
+  /** countdown card before an upcoming calendar meeting; on unless turned off */
+  preMeetingReminder?: boolean
   /** Credit on copied summaries and saved Markdown; on unless turned off. */
   includeRecordingCredit?: boolean
   /** keep audio after its transcript and summary are saved; on unless turned off */
@@ -62,6 +78,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   spoken?: Spoken
   /** the default for newly written summaries; the meeting's language when left out */
   summaryLanguage?: string
+  /** when meetings are transcribed: during call (default), after call, or only when asked */
+  transcriptionTiming?: TranscriptionTiming
+  /** when summaries are written: after call (default) or only when asked */
+  summaryTiming?: SummaryTiming
   /** custom folder for downloaded speech, notes, and embedding models (#88); profile/models when left out */
   modelsDir?: string
   /** continuous per-meeting Markdown export folder (Obsidian, Dropbox, Google Drive); off when omitted */
@@ -70,6 +90,17 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   markdownBackupAudio?: boolean
   /** Improved Ask (beta): show step-by-step search trace in Ask; off by default */
   improvedAsk?: boolean
+  /** Dictation: press/hold shortcut to transcribe and paste into any app */
+  dictationEnabled?: boolean
+  dictationShortcut?: string
+  dictationTriggerMode?: DictationTriggerMode
+  dictationLanguage?: Spoken | 'auto'
+  dictationVoice?: DictationVoiceMode
+  dictationMic?: string | null
+  dictationPasteMode?: DictationPasteMode
+  dictationSound?: boolean
+  /** Post-meeting local speaker diarization (Beta, Speaker 1 / Speaker 2 when call app shows no names); on unless turned off */
+  speakerDiarization?: boolean
   /** new versions download by themselves; on unless turned off */
   autoUpdate?: boolean }
 
@@ -77,11 +108,29 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
 
 export const summaryLanguageSetting = (s: Settings): string => isLocale(s.summaryLanguage) ? s.summaryLanguage : ''
+export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
+  s.transcriptionTiming === 'after' || s.transcriptionTiming === 'manual' ? s.transcriptionTiming : 'during'
+export const summaryTimingSetting = (s: Settings): SummaryTiming =>
+  s.summaryTiming === 'manual' ? 'manual' : 'after'
+
+export const speakerDiarizationOn = (s: Settings): boolean => s.speakerDiarization !== false
+
+export const dictationConfigSetting = (s: Settings, os: string = process.platform): DictationConfig => ({
+  enabled: s.dictationEnabled === true,
+  shortcut: normalizeDictationShortcut(s.dictationShortcut, os),
+  triggerMode: normalizeDictationTriggerMode(s.dictationTriggerMode),
+  language: normalizeDictationLanguage(s.dictationLanguage),
+  voice: normalizeDictationVoiceMode(s.dictationVoice),
+  mic: typeof s.dictationMic === 'string' && s.dictationMic.trim() ? s.dictationMic.trim() : null,
+  pasteMode: normalizeDictationPasteMode(s.dictationPasteMode),
+  sound: s.dictationSound !== false,
+})
 
 /** "Stop recording when the call ends": on by default */
 export const stopsWhenCallEnds = (s: Settings): boolean => s.stopWhenCallEnds !== false
 export const includesRecordingCredit = (s: Settings): boolean => s.includeRecordingCredit !== false
 export const recordingReminderOn = (s: Settings): boolean => s.recordingReminder !== false
+export const preMeetingReminderOn = (s: Settings): boolean => s.preMeetingReminder !== false
 /** Old recordings stay, even if their summaries are saved or rewritten after opting out. */
 export const keepsRecording = (s: Settings, endedAt: number | null): boolean =>
   s.keepRecordings !== false || typeof s.recordingsOffAt !== 'number' || !Number.isFinite(s.recordingsOffAt) || endedAt == null || endedAt <= s.recordingsOffAt
@@ -94,7 +143,7 @@ export type Visibility = { showInMenuBar: boolean; showInDock: boolean; showReco
 export function visibilityOf(s: Settings, os: string = process.platform): Visibility {
   const showInMenuBar = s.showInMenuBar !== false
   return { showInMenuBar, showInDock: !showInMenuBar || s.showInDock !== false,
-    showRecordingPill: os !== 'darwin' || !showInMenuBar || s.showRecordingPill !== false }
+    showRecordingPill: (os === 'darwin' && !showInMenuBar) || s.showRecordingPill !== false }
 }
 
 export function loadSettings(path: string): Settings {

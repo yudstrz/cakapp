@@ -41,6 +41,20 @@
   ; Ask Windows Explorer and Windows Search to re-read icons immediately (SHCNE_ASSOCCHANGED).
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x0000, p 0, p 0)'
 
+  ; Verify the local models directory can be written by the user before first launch.
+  StrCpy $R9 "$LOCALAPPDATA\Cakapp\models"
+  CreateDirectory "$R9"
+  ClearErrors
+  FileOpen $R8 "$R9\.cakapp-write-test" w
+  ${If} ${Errors}
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Folder penyimpanan model AI ($R9) tidak dapat ditulisi. Anda dapat memilih folder model lain di Settings → AI model storage setelah aplikasi dibuka."
+    ${EndIf}
+  ${Else}
+    FileClose $R8
+    Delete "$R9\.cakapp-write-test"
+  ${EndIf}
+
   ; Ensure Visual C++ 2015-2022 Redistributable (x64) is present for local notes (node-llama-cpp).
   ${IfNot} ${FileExists} "$SYSDIR\vcruntime140_1.dll"
   ${OrIfNot} ${FileExists} "$SYSDIR\msvcp140.dll"

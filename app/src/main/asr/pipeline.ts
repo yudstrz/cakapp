@@ -74,7 +74,11 @@ export function createPipeline(p: {
   /** the finals given out lately per track: a reading that starts before them must not bring their words back */
   const recent: Record<Track, Array<{ endMs: number; text: string }>> = { me: [], them: [] }
   const shownText: Record<Track, string> = { me: '', them: '' }
-  const partOf = (track: Track): TranscriptPartial => ({ meetingId: p.meetingId, track, startMs: live[track][0]?.startMs ?? 0, text: joinWords(live[track]), words: live[track] })
+  const spell = (t: string) => { try { return p.respell?.(t) ?? t } catch { return t } }
+  const partOf = (track: Track): TranscriptPartial => {
+    const words = live[track].map((w) => ({ ...w, text: spell(w.text) }))
+    return { meetingId: p.meetingId, track, startMs: words[0]?.startMs ?? 0, text: joinWords(words), words }
+  }
   const tell = (track: Track) => {
     const part = partOf(track)
     if (part.text === shownText[track]) return
@@ -94,7 +98,6 @@ export function createPipeline(p: {
   const clearLive = (track: Track) => { live[track] = []; tell(track) }
   const midOf = (w: LiveWord) => (w.startMs + w.endMs) / 2
 
-  const spell = (t: string) => { try { return p.respell?.(t) ?? t } catch { return t } }
   // the mic is always the person using Cakapp
   const speakerOf = (l: Line) => { if (l.track === 'me') return 'me'; try { return p.nameOf?.(l.startMs, l.endMs) ?? null } catch { return null } }
   const out = (l: Line, hidden = false): Out => ({ meetingId: p.meetingId, track: l.track, startMs: l.startMs, endMs: l.endMs, text: spell(l.text), speaker: speakerOf(l), ...(hidden ? { hidden: true } : {}) })

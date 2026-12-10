@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openStore, type Store } from '../src/main/store'
-import { BACKUP_FORMAT, carriedTables, checkManifest, exportBackup, importBackup, meetingTables, mergeBackup } from '../src/main/backup'
+import { BACKUP_FORMAT, carriedTables, checkManifest, createMarkdownFolderSync, exportBackup, importBackup, meetingTables, mergeBackup } from '../src/main/backup'
 import { Library } from '../src/main/library/store'
 import { pack, packPortable, unpack, unpackPortable } from '../src/main/zip'
 
@@ -406,4 +406,24 @@ it('still exports saved text if recording deletion races with copying its files'
   expect(await importBackup({ db: into.db, meetingsDir: join(tmp(), 'meetings'), zip })).toEqual({ ok: true, added: 1, skipped: 0 })
   expect(into.notes(m.id)).toEqual(from.notes(m.id))
   expect(into.segments(m.id).map(s => s.text)).toEqual(from.segments(m.id).map(s => s.text))
+})
+
+it('mirrors Markdown backups inside folder subdirectories and moves files when folders are renamed', async () => {
+  const s = fresh(), mdDir = tmp()
+  const folder = s.createFolder('Engineering')
+  const m = fill(s, 'Sprint sync', 'latency')
+  s.addToFolder(folder.id, m.id)
+  const sync = createMarkdownFolderSync({
+    dir: () => mdDir,
+    store: s,
+    userId: () => null,
+    includeCredit: () => false,
+  })
+  await sync.syncOne(m.id)
+  const filesInEng = readdirSync(join(mdDir, 'Engineering'))
+  expect(filesInEng.some((f) => f.endsWith('.md'))).toBe(true)
+  s.renameFolder(folder.id, 'Platform')
+  await sync.syncAll()
+  expect(readdirSync(join(mdDir, 'Engineering'))).toEqual([])
+  expect(readdirSync(join(mdDir, 'Platform')).some((f) => f.endsWith('.md'))).toBe(true)
 })

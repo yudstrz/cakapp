@@ -179,7 +179,7 @@ export function hookConversations(p: Deps) {
         // the sources go out at once, so citations become links as they are written
         if (!over) flush()
         if (signal.aborted) return
-        const answer = await llm.chat(libraryPrompt({ items, question, history: recent, now: now(), spelling, ownerName: p.ownerName?.()?.trim() || '' }), (t) => {
+        const answer = await llm.chat(libraryPrompt({ items, question, history: recent, now: now(), spelling, ownerName: p.ownerName?.()?.trim() || '', searched: got.searched }), (t) => {
           if (signal.aborted) return
           written += t; turn.answer = withoutPreamble(written, { streaming: true }); later()
         }, { maxTokens: ANSWER_TOKENS, task: 'tanya' })

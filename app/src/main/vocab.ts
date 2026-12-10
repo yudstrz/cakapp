@@ -132,9 +132,12 @@ const MIN_RESPELL = 5
  */
 export function respell(text: string, w: MeetingWords): string {
   const jargon = w.jargon ?? []
+  const titleWords = (w.title ?? '')
+    .split(/[^\p{L}\p{N}-]+/u)
+    .filter((x) => x.length >= MIN_RESPELL && /^\p{Lu}/u.test(x) && !isWord(x))
   // a term of one word is like a company; the words of a longer one like a person's names
   const terms = jargon.filter((x) => !/\s/.test(x) && x.length >= MIN_RESPELL)
-  const people = unique([...w.names, ...jargon.filter((x) => /\s/.test(x))].flatMap((n) => n.split(/\s+/))).filter((x) => x.length >= MIN_RESPELL)
+  const people = unique([...w.names, ...titleWords, ...jargon.filter((x) => /\s/.test(x))].flatMap((n) => n.split(/\s+/))).filter((x) => x.length >= MIN_RESPELL)
   const companies = unique([...terms, ...w.companies]).filter((x) => x.length >= MIN_RESPELL)
   if (!people.length && !companies.length) return text
   const lowerOk = new Set(companies.filter((c) => !isWord(c)).map((c) => c.toLowerCase()))

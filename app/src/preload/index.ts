@@ -4,6 +4,8 @@ import type { WidgetLayout } from '../shared/widgetMorph'
 import { contextBridge, ipcRenderer } from 'electron'
 import { capabilities, platformOf } from '../shared/platform'
 import type { ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, SetupState, UpdateStatus, WidgetView, CakappApi } from '../shared/types'
+import type { DictationState } from '../shared/dictation'
+import type { IphonePairingState } from '../shared/types'
 
 const api: CakappApi = {
   reportRendererError: report => ipcRenderer.send('renderer:error', report),
@@ -45,12 +47,14 @@ const api: CakappApi = {
   },
   setup: {
     state: () => ipcRenderer.invoke('setup:state'),
+    models: () => ipcRenderer.invoke('setup:models'),
     onState: (cb) => {
       const on = (_e: unknown, s: SetupState) => cb(s)
       ipcRenderer.on('setup:state', on)
       return () => { ipcRenderer.removeListener('setup:state', on) }
     },
     retry: () => ipcRenderer.invoke('setup:retry'),
+    cancelAll: () => ipcRenderer.invoke('setup:cancel-all'),
     skipNotesDownload: () => ipcRenderer.invoke('setup:skip-notes'),
     downloadNotesModel: () => ipcRenderer.invoke('setup:download-notes'),
     skipUpgrade: () => ipcRenderer.invoke('setup:skip-upgrade'),
@@ -60,6 +64,17 @@ const api: CakappApi = {
   prompt: {
     state: () => ipcRenderer.invoke('prompt:state'),
     act: (a: PromptAction) => { void ipcRenderer.invoke('prompt:act', a) },
+  },
+  dictation: {
+    state: () => ipcRenderer.invoke('dictation:state'),
+    onState: (cb) => {
+      const on = (_e: unknown, s: DictationState) => cb(s)
+      ipcRenderer.on('dictation:state', on)
+      return () => { ipcRenderer.removeListener('dictation:state', on) }
+    },
+    toggle: () => ipcRenderer.invoke('dictation:toggle'),
+    stop: () => ipcRenderer.invoke('dictation:stop'),
+    cancel: () => ipcRenderer.invoke('dictation:cancel'),
   },
   widget: {
     state: () => ipcRenderer.invoke('widget:state'),
@@ -282,7 +297,21 @@ const api: CakappApi = {
     status: () => ipcRenderer.invoke('backup:status'),
     export: () => ipcRenderer.invoke('backup:export'),
     import: () => ipcRenderer.invoke('backup:import'),
+    importGranolaFolder: () => ipcRenderer.invoke('backup:import-granola-folder'),
+    importGranolaConnect: (token) => ipcRenderer.invoke('backup:import-granola-connect', token),
     show: () => { ipcRenderer.send('backup:show') },
+  },
+  iphone: {
+    state: () => ipcRenderer.invoke('iphone:state'),
+    refreshNetwork: () => ipcRenderer.invoke('iphone:refresh-network'),
+    pair: (device) => ipcRenderer.invoke('iphone:pair', device),
+    unpair: (id) => ipcRenderer.invoke('iphone:unpair', id),
+    trashRecording: (id) => ipcRenderer.invoke('iphone:trash-recording', id),
+    onState: (cb) => {
+      const on = (_e: unknown, s: IphonePairingState) => cb(s)
+      ipcRenderer.on('iphone:state', on)
+      return () => { ipcRenderer.removeListener('iphone:state', on) }
+    },
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
@@ -296,6 +325,7 @@ const api: CakappApi = {
     setStopWhenCallEnds: (on) => ipcRenderer.invoke('settings:auto-stop', on),
     setIncludeRecordingCredit: (on) => ipcRenderer.invoke('settings:recording-credit', on),
     setRecordingReminder: (on) => ipcRenderer.invoke('settings:recording-reminder', on),
+    setPreMeetingReminder: (on) => ipcRenderer.invoke('settings:pre-meeting-reminder', on),
     setKeepRecordings: (on) => ipcRenderer.invoke('settings:keep-recordings', on),
     setCloudAudioUpload: (on) => ipcRenderer.invoke('settings:cloud-audio-upload', on),
     setJargon: (terms) => ipcRenderer.invoke('settings:jargon', terms),
@@ -303,6 +333,16 @@ const api: CakappApi = {
     setSummaryLanguage: (id) => ipcRenderer.invoke('settings:summary-language', id),
     onLanguage: (cb) => { const f = (_e: unknown, locale: string) => cb(locale); ipcRenderer.on('settings:language', f); return () => { ipcRenderer.off('settings:language', f) } },
     setSpoken: (v) => ipcRenderer.invoke('settings:spoken', v),
+    setTranscriptionTiming: (v) => ipcRenderer.invoke('settings:transcription-timing', v),
+    setSummaryTiming: (v) => ipcRenderer.invoke('settings:summary-timing', v),
+    setDictationEnabled: (on) => ipcRenderer.invoke('settings:dictation-enabled', on),
+    setDictationShortcut: (shortcut) => ipcRenderer.invoke('settings:dictation-shortcut', shortcut),
+    setDictationTriggerMode: (mode) => ipcRenderer.invoke('settings:dictation-trigger-mode', mode),
+    setDictationLanguage: (lang) => ipcRenderer.invoke('settings:dictation-language', lang),
+    setDictationVoice: (voice) => ipcRenderer.invoke('settings:dictation-voice', voice),
+    setDictationMic: (mic) => ipcRenderer.invoke('settings:dictation-mic', mic),
+    setDictationPasteMode: (mode) => ipcRenderer.invoke('settings:dictation-paste-mode', mode),
+    setDictationSound: (on) => ipcRenderer.invoke('settings:dictation-sound', on),
     pickModelsDir: () => ipcRenderer.invoke('settings:pick-models-dir'),
     resetModelsDir: () => ipcRenderer.invoke('settings:reset-models-dir'),
     pickMarkdownBackupDir: () => ipcRenderer.invoke('settings:pick-markdown-dir'),
@@ -311,6 +351,7 @@ const api: CakappApi = {
     setMarkdownBackupAudio: (on) => ipcRenderer.invoke('settings:markdown-backup-audio', on),
     syncMarkdownBackup: () => ipcRenderer.invoke('settings:sync-markdown-backup'),
     setImprovedAsk: (on) => ipcRenderer.invoke('settings:improved-ask', on),
+    setSpeakerDiarization: (on) => ipcRenderer.invoke('settings:speaker-diarization', on),
   },
   search: { query: (q, folder, people) => ipcRenderer.invoke('search:query', q, folder, people), people: () => ipcRenderer.invoke('search:people') },
   folders: {

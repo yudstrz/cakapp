@@ -19,6 +19,7 @@ use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, SetEv
 
 use crate::gap::GapFiller;
 use crate::out::log;
+use crate::resample::To48k;
 
 /// What the capture threads and Windows tell the recorder
 pub enum Ev {
@@ -155,36 +156,100 @@ fn start_error(e: windows::core::Error) -> StartError {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CaptureFormat {
+    channels: u16,
+    sample_rate: u32,
+    bits: u16,
+    is_float: bool,
+}
+
 /// 48 kHz float in the channels asked for; Windows converts whatever the device runs at (AUTOCONVERTPCM)
-fn format(channels: u16) -> WAVEFORMATEX {
+fn format(channels: u16, sample_rate: u32, bits: u16, is_float: bool) -> WAVEFORMATEX {
+    let block = (bits / 8) * channels;
     WAVEFORMATEX {
-        wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
+        wFormatTag: if is_float { 3 } else { 1 }, // WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM
         nChannels: channels,
-        nSamplesPerSec: 48_000,
-        nAvgBytesPerSec: 48_000 * 4 * channels as u32,
-        nBlockAlign: 4 * channels,
-        wBitsPerSample: 32,
+        nSamplesPerSec: sample_rate,
+        nAvgBytesPerSec: sample_rate * block as u32,
+        nBlockAlign: block,
+        wBitsPerSample: bits,
         cbSize: 0,
     }
 }
 
-/// Shared mode, 200 ms buffer; mono first, stereo where the stream refuses mono. Returns the channel count.
-fn initialize(client: &IAudioClient, loopback: bool) -> WinResult<u16> {
-    let mut flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-    if loopback {
-        flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
+unsafe fn parse_wave_format(ptr: *const WAVEFORMATEX) -> Option<CaptureFormat> {
+    if ptr.is_null() {
+        return None;
     }
+    let wf = *ptr;
+    let tag = wf.wFormatTag;
+    let is_float = if tag == 3 {
+        true
+    } else if tag == 1 {
+        false
+    } else if tag == 0xFFFE {
+        // WAVE_FORMAT_EXTENSIBLE: SubFormat GUID starts with 0x00000003 for IEEE_FLOAT, 0x00000001 for PCM
+        let ext = &*(ptr as *const WAVEFORMATEXTENSIBLE);
+        ext.SubFormat.data1 == 3
+    } else {
+        return None;
+    };
+    if wf.nChannels == 0 || wf.nSamplesPerSec == 0 || !matches!(wf.wBitsPerSample, 16 | 32) {
+        return None;
+    }
+    Some(CaptureFormat {
+        channels: wf.nChannels,
+        sample_rate: wf.nSamplesPerSec,
+        bits: wf.wBitsPerSample,
+        is_float,
+    })
+}
+
+/// Shared mode, 200 ms buffer; tries 48 kHz float first, then standard PCM rates, then the device's native mix format
+/// so headsets like Logitech H650e that reject standard formats still capture cleanly.
+fn initialize(client: &IAudioClient, loopback: bool) -> WinResult<CaptureFormat> {
+    let auto_flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+        | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+        | if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
     let mut last = None;
-    for ch in [1u16, 2] {
-        let f = format(ch);
-        match unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &f, None) } {
-            Ok(()) => return Ok(ch),
-            Err(e) => {
-                if e.code() == E_ACCESSDENIED {
-                    return Err(e);
+    for &(sr, bits, is_float) in &[(48_000u32, 32u16, true), (48_000, 16, false), (44_100, 16, false), (16_000, 16, false)] {
+        for ch in [1u16, 2] {
+            let f = format(ch, sr, bits, is_float);
+            match unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, auto_flags, 2_000_000, 0, &f, None) } {
+                Ok(()) => return Ok(CaptureFormat { channels: ch, sample_rate: sr, bits, is_float }),
+                Err(e) => {
+                    if e.code() == E_ACCESSDENIED {
+                        return Err(e);
+                    }
+                    last = Some(e);
                 }
-                last = Some(e)
             }
+        }
+    }
+    if let Ok(mix_ptr) = unsafe { client.GetMixFormat() } {
+        let parsed = unsafe { parse_wave_format(mix_ptr) };
+        let native_flags = if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 };
+        let res = if let Some(cf) = parsed {
+            match unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, native_flags, 2_000_000, 0, mix_ptr, None) } {
+                Ok(()) => {
+                    log(&format!("audio device using native mix format: {} Hz, {} ch, {}-bit {}", cf.sample_rate, cf.channels, cf.bits, if cf.is_float { "float" } else { "pcm" }));
+                    Ok(cf)
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            Err(E_FAIL.into())
+        };
+        unsafe { CoTaskMemFree(Some(mix_ptr as *const _)); }
+        if res.is_ok() {
+            return res;
+        }
+        if let Err(e) = res {
+            if e.code() == E_ACCESSDENIED {
+                return Err(e);
+            }
+            last = Some(e);
         }
     }
     Err(last.unwrap_or_else(|| E_FAIL.into()))
@@ -216,8 +281,8 @@ impl Drop for Stream {
 
 const POLL: Duration = Duration::from_millis(10);
 
-/// One packet: 48 kHz mono samples, its QPC time (0 when the device has none)
-fn read_packet(cap: &IAudioCaptureClient, channels: u16) -> WinResult<Option<(Vec<f32>, u64)>> {
+/// One packet: mono samples in the stream's format, its QPC time (0 when the device has none)
+fn read_packet(cap: &IAudioCaptureClient, fmt: CaptureFormat, resampler: &mut To48k) -> WinResult<Option<(Vec<f32>, u64)>> {
     unsafe {
         if cap.GetNextPacketSize()? == 0 {
             return Ok(None);
@@ -226,28 +291,37 @@ fn read_packet(cap: &IAudioCaptureClient, channels: u16) -> WinResult<Option<(Ve
         let (mut frames, mut flags, mut qpc) = (0u32, 0u32, 0u64);
         cap.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc as *mut u64))?;
         let n = frames as usize;
-        let ch = channels as usize;
+        let ch = fmt.channels as usize;
         // AUDCLNT_BUFFERFLAGS_SILENT
-        let samples: Vec<f32> = if flags & 2 != 0 || data.is_null() {
+        let mono: Vec<f32> = if flags & 2 != 0 || data.is_null() {
             vec![0.0; n]
-        } else {
+        } else if fmt.is_float && fmt.bits == 32 {
             let all = std::slice::from_raw_parts(data as *const f32, n * ch);
             if ch == 1 {
                 all.to_vec()
             } else {
                 all.chunks_exact(ch).map(|c| c.iter().sum::<f32>() / ch as f32).collect()
             }
+        } else if !fmt.is_float && fmt.bits == 16 {
+            let all = std::slice::from_raw_parts(data as *const i16, n * ch);
+            all.chunks_exact(ch).map(|c| c.iter().map(|&v| v as f32 / 32768.0).sum::<f32>() / ch as f32).collect()
+        } else if !fmt.is_float && fmt.bits == 32 {
+            let all = std::slice::from_raw_parts(data as *const i32, n * ch);
+            all.chunks_exact(ch).map(|c| c.iter().map(|&v| (v as f64 / 2147483648.0) as f32).sum::<f32>() / ch as f32).collect()
+        } else {
+            vec![0.0; n]
         };
         cap.ReleaseBuffer(frames)?;
         // AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR
         let qpc = if flags & 4 != 0 { 0 } else { qpc };
+        let samples = resampler.process(&mono);
         Ok(Some((samples, qpc)))
     }
 }
 
 /// Starts a stream on its own thread; the thread reports whether it got going before this returns
 fn spawn(
-    setup: impl FnOnce() -> Result<(IAudioClient, u16, bool), StartError> + Send + 'static,
+    setup: impl FnOnce() -> Result<(IAudioClient, CaptureFormat, bool), StartError> + Send + 'static,
     each: impl FnMut(Option<(Vec<f32>, u64)>) + Send + 'static,
     lost: impl FnOnce() + Send + 'static,
 ) -> Result<Stream, StartError> {
@@ -257,13 +331,14 @@ fn spawn(
     let thread = std::thread::spawn(move || {
         com();
         let mut each = each;
-        let (client, ch, excl) = match setup() {
+        let (client, fmt, excl) = match setup() {
             Ok(x) => x,
             Err(e) => {
                 let _ = ready_tx.send(Err(e));
                 return;
             }
         };
+        let mut resampler = To48k::new(fmt.sample_rate);
         let cap: IAudioCaptureClient = match unsafe { client.GetService() } {
             Ok(c) => c,
             Err(e) => {
@@ -280,7 +355,7 @@ fn spawn(
             std::thread::sleep(POLL);
             let mut got = false;
             loop {
-                match read_packet(&cap, ch) {
+                match read_packet(&cap, fmt, &mut resampler) {
                     Ok(Some(p)) => {
                         got = true;
                         each(Some(p))

@@ -3,6 +3,8 @@ import { GraphicsGaveUpError, type Engine } from '../engine'
 import type { Llm } from './enhance'
 import { readInSteps } from './readAhead'
 import { createCloudLlm, isCloudAiAvailable } from '../cloudAi'
+import { findMissingVcRuntimeDlls } from '../vcRuntime'
+import { createFallbackLlm } from './fallback'
 
 /**
  * How much of what the model holds a new prompt still starts with, for the log: a long meeting's notes start within
@@ -62,12 +64,22 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
   return {
     /** the model, loaded; a stopped job's signal stops what it is writing */
     async llm(signal?: AbortSignal): Promise<Llm> {
+      const missingVc = findMissingVcRuntimeDlls().length > 0
       const buildLocalLlm = async (): Promise<Llm> => {
+        if (missingVc) return createFallbackLlm()
         signal?.throwIfAborted()
-        const m = await (signal ? Promise.race([
-          load(),
-          new Promise<never>((_res, rej) => signal.addEventListener('abort', () => rej(signal.reason ?? new Error('Aborted')), { once: true })),
-        ]) : load())
+        let m: { path: string; contextSize: number }
+        try {
+          m = await (signal ? Promise.race([
+            load(),
+            new Promise<never>((_res, rej) => signal.addEventListener('abort', () => rej(signal.reason ?? new Error('Aborted')), { once: true })),
+          ]) : load())
+        } catch (err) {
+          if (!signal?.aborted && process.platform === 'win32' && /vcruntime|msvcp140|ERR_DLOPEN_FAILED|specified module could not be found/i.test(err instanceof Error ? err.message : String(err))) {
+            return createFallbackLlm()
+          }
+          throw err
+        }
         return {
           contextSize: m.contextSize,
           count: (texts) => o.engine.count(texts),
@@ -104,7 +116,7 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
     loaded: () => loaded?.path,
     /** the next llm() loads the model first (it isn't loaded, or a better one landed) */
     needsLoad: () => {
-      if (isCloudAiAvailable()) return false
+      if (isCloudAiAvailable() || findMissingVcRuntimeDlls().length > 0) return false
       const path = o.modelPath()
       return !!path && loaded?.path !== path
     },

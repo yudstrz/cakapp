@@ -1,11 +1,13 @@
 import { AboutCakapp } from '../components/AboutCakapp'
 import { AuthSettings } from '../components/AuthSettings'
 import { AiSettings } from '../components/AiSettings'
+import { DictationSettings } from '../components/DictationSettings'
+import { IphoneSettings } from '../components/IphoneSettings'
 import { retryToast, toasts } from '../components/TrashToast'
 import { LoadingContent } from '../components/LoadingContent'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Copy, Download, ExternalLink, Globe, Lock, Upload, FileText } from '../components/Icons'
-import type { Access, AppVisibility, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme, UpdateStatus } from '../../../shared/types'
+import type { Access, AppVisibility, InstalledModelInfo, McpStatus, PermissionKind, PermissionStatus, SetupState, SummaryTiming, Theme, TranscriptionTiming, UpdateStatus } from '../../../shared/types'
 import { notesDownloadText, notesUpgradeSize } from '../notesSetup'
 import { permissionCopy } from '../permissionCopy'
 import { LOCALES, t } from '../../../shared/i18n'
@@ -129,8 +131,8 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
     setPrefs(await window.cakapp.settings.get())
   }
   const recordingPill = () => {
-    if (!prefs?.showInMenuBar || general.busy) return
-    const on = !prefs.showRecordingPill
+    if ((onMac() && !prefs?.showInMenuBar) || general.busy) return
+    const on = !prefs?.showRecordingPill
     void general.save(async () => {
       await window.cakapp.settings.setShowRecordingPill(on)
       setPrefs(await window.cakapp.settings.get())
@@ -151,6 +153,14 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
           <AuthSettings />
 
           <AiSettings />
+
+          <DictationSettings
+            config={prefs?.dictation}
+            disabled={!prefs || general.busy}
+            onPatch={(patch) =>
+              setPrefs((p) => (p ? { ...p, dictation: { ...p.dictation, ...patch } } : p))
+            }
+          />
 
           <h2 className="settings-section-heading">{t('General')}</h2>
           <div className="settings-group"><LoadingContent pending={!prefs} testId="settings-loading" onReady={() => setGeneralReady(true)}>
@@ -203,17 +213,58 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
               await window.cakapp.settings.setShowNextMeeting(on)
               setPrefs(p => p && { ...p, showNextMeeting: on })
             }} />
-            {onMac() && <div className="settings-row">
+            <div className="settings-row">
               <div className="settings-row-copy">
                 <label htmlFor="recording-pill-toggle" className="settings-label">{t('Show floating recording pill')}</label>
-                <p id="recording-pill-description" className="settings-description">{prefs?.showInMenuBar === false
+                <p id="recording-pill-description" className="settings-description">{onMac() && prefs?.showInMenuBar === false
                   ? t('Show Cakapp in the menu bar to hide the pill.')
                   : t('Appears while you record with Cakapp in the background.')}</p>
               </div>
               <button id="recording-pill-toggle" data-testid="recording-pill-toggle" role="switch" disabled={general.busy} aria-checked={prefs?.showRecordingPill ?? true}
-                aria-disabled={!prefs?.showInMenuBar} aria-describedby="recording-pill-description"
+                aria-disabled={onMac() && !prefs?.showInMenuBar} aria-describedby="recording-pill-description"
                 className="settings-toggle" onClick={recordingPill}><span className="settings-toggle-knob" /></button>
-            </div>}
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor="settings-transcription-timing" className="settings-label">{t('Transcription timing')}</label>
+                <p className="settings-description">{t('Choose when meetings are turned into a transcript.')}</p>
+              </div>
+              <span className="settings-select-wrap">
+                <select id="settings-transcription-timing" data-testid="settings-transcription-timing" value={prefs?.transcriptionTiming ?? 'during'} disabled={!prefs || general.busy}
+                  onChange={(e) => {
+                    const v = e.target.value as TranscriptionTiming
+                    void general.save(async () => {
+                      await window.cakapp.settings.setTranscriptionTiming(v)
+                      setPrefs(p => p && { ...p, transcriptionTiming: v })
+                    }, 'settings-transcription-timing-retry')
+                  }} className="settings-select">
+                  <option value="during">{t('During call')}</option>
+                  <option value="after">{t('After call')}</option>
+                  <option value="manual">{t('Only when asked')}</option>
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor="settings-summary-timing" className="settings-label">{t('Summary timing')}</label>
+                <p className="settings-description">{t('Choose when AI meeting notes are written.')}</p>
+              </div>
+              <span className="settings-select-wrap">
+                <select id="settings-summary-timing" data-testid="settings-summary-timing" value={prefs?.summaryTiming ?? 'after'} disabled={!prefs || general.busy}
+                  onChange={(e) => {
+                    const v = e.target.value as SummaryTiming
+                    void general.save(async () => {
+                      await window.cakapp.settings.setSummaryTiming(v)
+                      setPrefs(p => p && { ...p, summaryTiming: v })
+                    }, 'settings-summary-timing-retry')
+                  }} className="settings-select">
+                  <option value="after">{t('After call')}</option>
+                  <option value="manual">{t('Only when asked')}</option>
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </span>
+            </div>
             <div className="settings-row">
               <div className="settings-row-copy">
                 <p className="settings-label">{t('Stop recording when the call ends')}</p>
@@ -233,6 +284,15 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                 onClick={() => { if (!prefs) return; const on = !prefs.recordingReminder; void general.save(async () => { await window.cakapp.settings.setRecordingReminder(on); setPrefs(p => p && { ...p, recordingReminder: on }) }, 'recording-reminder-retry') }}
                 className="settings-toggle"><span className="settings-toggle-knob" /></button>
             </div>
+            {window.cakapp.capabilities.calendar && <div className="settings-row">
+              <div className="settings-row-copy">
+                <p className="settings-label">{t('Pre-meeting reminder')}</p>
+                <p className="settings-description">{t('Show a countdown card before a calendar meeting starts.')}</p>
+              </div>
+              <button data-testid="pre-meeting-reminder-toggle" disabled={!prefs || general.busy} role="switch" aria-checked={prefs?.preMeetingReminder ?? true} aria-label={t('Pre-meeting reminder')}
+                onClick={() => { if (!prefs) return; const on = !(prefs.preMeetingReminder ?? true); void general.save(async () => { await window.cakapp.settings.setPreMeetingReminder(on); setPrefs(p => p && { ...p, preMeetingReminder: on }) }, 'pre-meeting-reminder-retry') }}
+                className="settings-toggle"><span className="settings-toggle-knob" /></button>
+            </div>}
 
             <RecordingSetting reveal={focus === 'recordings' && generalReady && !!perms} on={prefs?.keepRecordings ?? true} disabled={!prefs} onChange={async on => {
               await window.cakapp.settings.setKeepRecordings(on)
@@ -270,10 +330,10 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
             </div>
             <div className="settings-row">
               <div className="settings-row-copy">
-                <label htmlFor="improved-ask" className="settings-label">{t('Improved Ask (beta)')}</label>
+                <label htmlFor="improved-ask" className="settings-label">{t('Step-by-step Ask search')}</label>
                 <p id="improved-ask-description" className="settings-description">{t('Step-by-step search with visible progress, plus Copy and Regenerate.')}</p>
               </div>
-              <button id="improved-ask" data-testid="improved-ask-toggle" role="switch" aria-checked={prefs?.improvedAsk ?? false} aria-describedby="improved-ask-description"
+              <button id="improved-ask" data-testid="improved-ask-toggle" role="switch" aria-checked={prefs?.improvedAsk ?? true} aria-describedby="improved-ask-description"
                 disabled={!prefs || general.busy} className="settings-toggle" onClick={() => {
                   if (!prefs) return
                   const on = !prefs.improvedAsk
@@ -283,7 +343,23 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
                   }, 'improved-ask-retry')
                 }}><span className="settings-toggle-knob" /></button>
             </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor="speaker-diarization" className="settings-label">{t('Identify speakers by voice (beta)')}</label>
+                <p id="speaker-diarization-description" className="settings-description">{t('Labels remote speakers as Speaker 1, Speaker 2, etc. after a meeting when the call app does not provide names.')}</p>
+              </div>
+              <button id="speaker-diarization" data-testid="speaker-diarization-toggle" role="switch" aria-checked={prefs?.speakerDiarization ?? true} aria-describedby="speaker-diarization-description"
+                disabled={!prefs || general.busy} className="settings-toggle" onClick={() => {
+                  if (!prefs) return
+                  const on = !(prefs.speakerDiarization ?? true)
+                  void general.save(async () => {
+                    await window.cakapp.settings.setSpeakerDiarization(on)
+                    setPrefs(p => p && { ...p, speakerDiarization: on })
+                  }, 'speaker-diarization-retry')
+                }}><span className="settings-toggle-knob" /></button>
+            </div>
             <NotesModel reveal={focus === 'notes-model'} />
+            <DownloadedModelsList revision={prefs?.modelsDir} />
             <div className="settings-row">
               <div className="settings-copy">
                 <label htmlFor="models-dir-pick" className="settings-label">{t('AI model storage')}</label>
@@ -316,6 +392,7 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
           </div>
 
           <Backup
+            revealImport={focus === 'import'}
             markdownBackupDir={prefs?.markdownBackupDir}
             markdownBackupAudio={prefs?.markdownBackupAudio ?? false}
             onMarkdownBackupChange={(dir) => setPrefs((p) => (p ? { ...p, markdownBackupDir: dir } : p))}
@@ -324,6 +401,8 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
           />
 
           <AiApps />
+
+          <IphoneSettings />
 
           <Updates />
           <AboutCakapp />
@@ -339,6 +418,44 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
       </div>
     </div>
   )
+}
+
+function formatModelSize(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`
+}
+
+function DownloadedModelsList({ revision }: { revision?: string }) {
+  const [models, setModels] = useState<InstalledModelInfo[]>([])
+  useEffect(() => {
+    void window.cakapp.setup.models?.().then(setModels).catch(() => {})
+    return window.cakapp.setup.onState(() => {
+      void window.cakapp.setup.models?.().then(setModels).catch(() => {})
+    })
+  }, [revision])
+  if (!models.length) return null
+  const kindLabel: Record<InstalledModelInfo['kind'], string> = {
+    asr: t('Speech'),
+    llm: t('Notes'),
+    embed: t('Search'),
+  }
+  return <div className="settings-row" data-testid="downloaded-models-row">
+    <div className="settings-row-copy w-full">
+      <p className="settings-label">{t('Downloaded models')}</p>
+      <ul className="mt-2 flex flex-col gap-1.5 text-xs">
+        {models.map((m) => (
+          <li key={m.path} data-testid="downloaded-model-item" className="flex items-center justify-between gap-2 rounded-md border border-line bg-bg px-2.5 py-1.5">
+            <span className="min-w-0 truncate font-medium text-ink" title={m.path}>{m.name}</span>
+            <span className="flex shrink-0 items-center gap-2 text-muted">
+              <span>{kindLabel[m.kind]}</span>
+              <span>{formatModelSize(m.bytes)}</span>
+              {m.inUse && <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">{t('In use')}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
 }
 
 function NotesModel({ reveal = false }: { reveal?: boolean }) {
@@ -468,10 +585,15 @@ export function PermissionRow({ kind, status, onAsk }: { kind: PermissionKind; s
 type Said = { kind: 'exported'; count: number } | { kind: 'imported'; added: number; skipped: number } | { kind: 'error'; text: string; meetingId?: string }
 
 /** every meeting to one file, and back: for a new Mac or after reinstalling */
-function Backup({ markdownBackupDir, markdownBackupAudio, onMarkdownBackupChange, onMarkdownBackupAudioChange, onImported }: { markdownBackupDir?: string; markdownBackupAudio: boolean; onMarkdownBackupChange(dir?: string): void; onMarkdownBackupAudioChange(on: boolean): void; onImported(): void }) {
+function Backup({ revealImport, markdownBackupDir, markdownBackupAudio, onMarkdownBackupChange, onMarkdownBackupAudioChange, onImported }: { revealImport?: boolean; markdownBackupDir?: string; markdownBackupAudio: boolean; onMarkdownBackupChange(dir?: string): void; onMarkdownBackupAudioChange(on: boolean): void; onImported(): void }) {
   const [recording, setRecording] = useState(false)
-  const [busy, setBusy] = useState<'export' | 'import' | 'sync' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'import' | 'sync' | 'granola' | null>(null)
   const [said, setSaid] = useState<Said | null>(null)
+  const [granolaToken, setGranolaToken] = useState('')
+  const importSectionRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (revealImport) importSectionRef.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  }, [revealImport])
   useEffect(() => {
     const check = () => void window.cakapp.backup.status().then((s) => setRecording(s.recording))
     check()
@@ -499,6 +621,25 @@ function Backup({ markdownBackupDir, markdownBackupAudio, onMarkdownBackupChange
       failed: t("Couldn't import that backup. Try again."),
     }[r.error]
     if (text) setSaid({ kind: 'error', text })
+  }
+  const importGranolaFolder = async () => {
+    setBusy('granola'); setSaid(null)
+    const r = await window.cakapp.backup.importGranolaFolder().catch(() => ({ ok: false, error: 'failed' } as const)).finally(() => setBusy(null))
+    if (r.ok) { onImported(); setSaid({ kind: 'imported', added: r.added, skipped: r.skipped }); return }
+    const text = {
+      cancelled: '',
+      recording: t('You can import once the recording stops.'),
+      empty: t('No Granola meetings were found in that folder.'),
+      failed: t('Could not import from Granola folder.'),
+    }[r.error]
+    if (text) setSaid({ kind: 'error', text })
+  }
+  const importGranolaConnect = async () => {
+    if (!granolaToken.trim()) return
+    setBusy('granola'); setSaid(null)
+    const r = await window.cakapp.backup.importGranolaConnect(granolaToken.trim()).catch(() => ({ ok: false, error: 'failed', message: undefined } as const)).finally(() => setBusy(null))
+    if (r.ok) { setGranolaToken(''); onImported(); setSaid({ kind: 'imported', added: r.added, skipped: r.skipped }); return }
+    setSaid({ kind: 'error', text: ('message' in r && r.message) || t('Could not connect to Granola.') })
   }
   const pill = 'workspace-button'
   return (
@@ -528,6 +669,29 @@ function Backup({ markdownBackupDir, markdownBackupAudio, onMarkdownBackupChange
               {said.kind === 'error' && <>{said.text}{said.meetingId && <button data-testid="backup-open-note" className="ghost-btn" onClick={() => window.cakapp.nav.go(`/note/${said.meetingId}`)}>{t('Open note')}</button>}</>}
             </p>
           )}
+        </div>
+        <div ref={importSectionRef} data-testid="settings-import" className={`settings-row mt-2 pt-2 border-t border-line${revealImport ? ' settings-reveal' : ''}`}>
+          <div className="settings-row-copy space-y-2">
+            <p className="settings-label">{t('Import from Granola')}</p>
+            <p className="settings-description">{t('Bring in your Granola export folder or connect your Granola account for full history, attendees, transcripts, and notes-only meetings.')}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" data-testid="granola-folder-import" disabled={!!busy || recording} onClick={() => void importGranolaFolder()} className={pill}>
+                <Upload size={14} aria-hidden="true" className="text-muted" />{busy === 'granola' ? t('Importing…') : t('Choose Granola folder')}
+              </button>
+              <input
+                type="password"
+                data-testid="granola-connect-token"
+                value={granolaToken}
+                disabled={!!busy || recording}
+                onChange={(e) => setGranolaToken(e.target.value)}
+                placeholder={t('Granola API token…')}
+                className="settings-name-field min-w-[200px]"
+              />
+              <button type="button" data-testid="granola-connect-submit" disabled={!!busy || recording || !granolaToken.trim()} onClick={() => void importGranolaConnect()} className="workspace-button primary">
+                {t('Connect')}
+              </button>
+            </div>
+          </div>
         </div>
         <div className="settings-row mt-2 pt-2 border-t border-line">
           <div className="settings-row-copy">
@@ -634,6 +798,14 @@ function AiApps() {
                   <Swap show={copied ? 'done' : 'copy'} options={{ copy: <Copy size={14} className="text-muted" />, done: <Check size={14} className="text-muted" /> }} /><SwapText text={copied ? t('Copied') : t('Copy')} widest={t('Copied')} />
                 </button>
               </div>
+              {status.npxCommand && (
+                <div className="mt-2 flex min-w-0 items-center gap-2 rounded-md border border-line bg-bg p-1.5">
+                  <input data-testid="ai-apps-npx-command" aria-label={t('npx MCP command')} dir="ltr" readOnly value={status.npxCommand} className="min-w-0 flex-1 bg-transparent px-2 font-mono text-[12px] text-muted" />
+                  <button data-testid="ai-apps-npx-copy" onClick={() => { void navigator.clipboard.writeText(status.npxCommand!) }} className="workspace-button shrink-0">
+                    <Copy size={14} className="text-muted" />{t('Copy npx')}
+                  </button>
+                </div>
+              )}
               {status.clients.length > 0 && <p data-testid="ai-apps-clients" aria-live="polite" className="mt-3 text-[12px] leading-[18px] text-muted">
                 {t('Connected apps · {apps}', { apps: [...new Set(status.clients)].join(', ') })}
               </p>}

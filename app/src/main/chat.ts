@@ -106,7 +106,14 @@ export function chatContext(
     for (const h of hit.slice(0, TOP_HITS)) for (let r = 0; r <= 2; r++) { take(h - r); if (r) take(h + r) }
     for (let r = 0; r < units.length && used < budget; r++) for (const h of hit) { take(h - r); if (r) take(h + r) }
   } else {
-    for (let i = units.length - 1; i >= 0 && used < budget; i--) take(i)
+    // No keyword hits: sample from start, middle, and end before concluding the topic isn't there.
+    const mid = Math.floor(units.length / 2)
+    for (let offset = 0; offset < units.length && used < budget; offset++) {
+      take(units.length - 1 - offset)
+      take(offset)
+      if (offset === 0) take(mid)
+      else { take(mid - offset); take(mid + offset) }
+    }
   }
   const kept = [...chosen].sort((a, b) => a - b)
   const lines: string[] = []
@@ -138,7 +145,7 @@ export function chatPrompt(i: { context: string; question: string; history: Hist
     '',
     'How to answer:',
     '- Answer in the language the question is written in.',
-    '- Use only what was said in the meeting and what is in the notes. If the answer is not there, say so in a sentence. Never make anything up.',
+    '- Use only what was said in the meeting and what is in the notes. If the answer is not there, say so clearly and briefly state what you checked (for example, the meeting transcript and notes). Never make anything up.',
     '- Be brief and direct: a sentence or two, or short "- " bullets for a list. **Bold** only the key facts. No headings, no introduction, no closing line.',
     '- People: call them by their name when it is known, and "you" for the person asking. "Them" in the transcript is not a name: for anyone without one, say who they are in plain words from what they said or do (like "the designer", "the client"), or leave out who said it. Never make up a name.',
     '- When asked to write something (an email, a message, a summary), write it in full, ready to use.',
@@ -178,7 +185,16 @@ async function prepare(d: Pick<Deps, 'store'>, llm: Model, m: Meeting, question:
   const counted = await llm.count(texts)
   const known = new Map(texts.map((l, k) => [l, counted[k]]))
   const count: Count = (s) => known.get(s) ?? guess(s)
-  const hits = question.trim() ? d.store.segmentHits(m.id, question) : []
+  let hits = question.trim() ? d.store.segmentHits(m.id, question) : []
+  if (!hits.length && question.trim()) {
+    const terms = question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2)
+    if (terms.length) {
+      hits = segments.filter((s) => {
+        const low = s.text.toLowerCase()
+        return terms.some((t) => low.includes(t))
+      }).map((s) => s.id)
+    }
+  }
   return { context: chatContext(m, notes, segments, total - overhead, { hits, count, spelling }), recent }
 }
 

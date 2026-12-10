@@ -83,12 +83,29 @@ export function FinishSetup() {
     el.show()
     const position = () => {
       const rect = trigger.current?.getBoundingClientRect()
+      const elRect = el.getBoundingClientRect()
+      const width = elRect.width || 340
       const rtl = getComputedStyle(el).direction === 'rtl'
-      const start = rect ? rtl ? innerWidth - rect.right : rect.x : 12
-      const bottom = Math.max(64, rect ? innerHeight - rect.y + 8 : 64)
-      el.style.insetInlineStart = `${Math.max(12, Math.min(start, innerWidth - el.getBoundingClientRect().width - 12))}px`
-      el.style.bottom = `${bottom}px`
-      el.style.maxHeight = `${Math.max(120, innerHeight - bottom - 16)}px`
+      const rawStart = rect
+        ? rtl
+          ? (rect.left < innerWidth / 2 ? innerWidth - rect.right : innerWidth - rect.left - width)
+          : (rect.right > innerWidth / 2 ? rect.right - width : rect.left)
+        : 12
+      el.style.insetInlineStart = `${Math.max(12, Math.min(rawStart, innerWidth - width - 12))}px`
+      const spaceBelow = rect ? innerHeight - rect.bottom - 16 : innerHeight - 80
+      const spaceAbove = rect ? rect.top - 16 : 0
+      const openBelow = !rect || spaceBelow >= Math.min(elRect.height || 200, 180) || spaceBelow >= spaceAbove
+      if (openBelow) {
+        const top = Math.max(12, rect ? rect.bottom + 8 : 64)
+        el.style.top = `${Math.round(top)}px`
+        el.style.bottom = 'auto'
+        el.style.maxHeight = `${Math.max(140, Math.floor(innerHeight - top - 16))}px`
+      } else {
+        const bottom = Math.max(64, innerHeight - rect.y + 8)
+        el.style.top = 'auto'
+        el.style.bottom = `${Math.round(bottom)}px`
+        el.style.maxHeight = `${Math.max(140, Math.floor(innerHeight - bottom - 16))}px`
+      }
     }
     position()
     el.querySelector<HTMLButtonElement>('[data-testid="finish-setup-fix"]')?.focus()

@@ -46,7 +46,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   const [readFailed, setReadFailed] = useState(false)
   const retryRead = useRef<() => void>(() => {})
   const [sending, setSending] = useState(false)
-  const [improvedAsk, setImprovedAsk] = useState(false)
+  const [improvedAsk, setImprovedAsk] = useState(true)
   useEffect(() => { void window.cakapp.settings.get().then(p => setImprovedAsk(!!p.improvedAsk)).catch(() => {}) }, [])
   const pendingQuestion = useRef<string>(undefined)
   const [changing, setChanging] = useState(false)

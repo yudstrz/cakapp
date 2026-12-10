@@ -18,6 +18,8 @@ import { searchDateCommand, searchDateLabel, searchFilterEmptyMessage, searchFil
 
 /** typing settles this long before the search runs */
 const DEBOUNCE_MS = 120
+/** Last un-filtered recent meetings so ⌘K renders commands & recent meetings on frame 1 without waiting for IPC search. */
+let cachedRecents: SearchResult[] = []
 
 /** Pieces of text with the matched words marked: React text nodes only, so nothing in a note can run as markup */
 function Marked({ parts }: { parts: SnippetPart[] }) {
@@ -25,11 +27,11 @@ function Marked({ parts }: { parts: SnippetPart[] }) {
 }
 
 /**
- * ⌘K searches meetings and the app's destinations and actions. A folder scopes meeting results and new questions.
+ * ⌘K searches meetings and the app's destinations and actions, or renders as a dedicated /search screen when mode="page".
  */
-export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, onShortcuts, onClose, sidebarCollapsed, onToggleSidebar }: {
+export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, onShortcuts, onClose, sidebarCollapsed, onToggleSidebar, mode = 'dialog' }: {
   folder?: Folder; folders?: Folder[]; onOpen: (id: string) => void; onNavigate: (route: string, agendaDate?: number) => void; onSettingsChange: () => void; onShortcuts: () => void; onClose: () => void
-  sidebarCollapsed: boolean; onToggleSidebar: () => void
+  sidebarCollapsed: boolean; onToggleSidebar: () => void; mode?: 'dialog' | 'page'
 }) {
   const [open, setOpen] = useState(true)
   const close = useRef(onClose)
@@ -49,7 +51,9 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
   const peopleKey = selectedPeople.map(searchPersonKey).join('|')
   const parsed = parseSearchQuery(personQuery.text, searchOptions)
   const filtered = !!parsed.date || selectedPeople.length > 0
-  const [results, setResults] = useState<{ q: string; scopeId?: string; peopleKey: string; list: SearchResult[] }>()
+  const [results, setResults] = useState<{ q: string; scopeId?: string; peopleKey: string; list: SearchResult[] } | undefined>(() =>
+    cachedRecents.length && !folder ? { q: '', scopeId: undefined, peopleKey: '', list: cachedRecents } : undefined,
+  )
   const [active, setActive] = useState<number | null>(null)
   const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.cakapp.settings.get>>>()
   const [error, setError] = useState(false)
@@ -81,6 +85,7 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
       // Enter or Retry can supersede this read before the debounce fires.
       if (request !== seq.current) return
       void window.cakapp.search.query(q, scope?.id, selectedPeople).then(list => {
+        if (!q.trim() && !scope?.id && !selectedPeople.length) cachedRecents = list
         if (request !== seq.current) return
         setQueryFailed(false); setResults({ q, scopeId: scope?.id, peopleKey, list }); setActive(null)
       }, () => { if (request === seq.current) setQueryFailed(true) })
@@ -107,6 +112,7 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
   const dateCommand = window.cakapp.capabilities.calendar ? searchDateCommand(parsed.date, q) : undefined
   const allCommands = [
     ...(dateCommand ? [{ ...dateCommand, Icon: CalendarDays, run: () => onNavigate('', dateCommand.at) }] : []),
+    ...(mode === 'dialog' ? [{ id: 'full-search', synonyms: ['find', 'search', 'cari'], label: t('Open dedicated search'), group: t('Go to'), Icon: FileText, run: () => navigate('/search') }] : []),
     { id: 'meetings', label: t('Meetings'), group: t('Go to'), Icon: FileText, run: () => navigate(''), shortcut: keys('⌘1') },
     { id: 'chat', synonyms: ['chat'], label: t('Ask'), group: t('Go to'), Icon: MessageCircle, run: () => navigate('/chat'), shortcut: keys('⌘2') },
     { id: 'trash', label: t('Trash'), group: t('Go to'), Icon: Trash2, run: () => navigate('/trash'), shortcut: keys('⌘3') },
@@ -209,14 +215,8 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
     }).catch(() => { if (mine === seq.current) setQueryFailed(true) })
   }
 
-  return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Portal keepMounted>
-      <Dialog.Backdrop className="search-backdrop no-drag fixed inset-0 z-[100]" transition={{ ease: motion.out, duration: motion.micro / 1000 }} exitTransition={{ ease: motion.out, duration: motion.micro / 1000 }} />
-      <MotionPopup ref={popupRef} initialFocus={input} finalFocus={false} data-testid="search" role="dialog" aria-modal="true" aria-label={t('Search and commands')} onKeyDown={onKeyDown}
-        // a click anywhere in the panel keeps typing, arrows and Esc in the search box
-        onMouseDown={(e) => { if (e.target !== input.current) { e.preventDefault(); input.current?.focus() } }}
-        className="search-panel flex max-h-[74vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-float">
+  const panelContent = (
+      <>
         <div className="search-header">
           <div className="search-input-row">
             <div className="search-field">
@@ -323,6 +323,28 @@ export function Search({ folder, folders, onOpen, onNavigate, onSettingsChange, 
           <span><kbd className="search-key">esc</kbd>{t('Close')}</span>
           <button className="ghost-btn workspace-icon" data-testid="search-shortcuts" onClick={onShortcuts} aria-label={t('Keyboard shortcuts')} title={`${t('Keyboard shortcuts')} ${keys('⌘/')}`}><Keyboard size={15} aria-hidden="true" /></button>
         </div>
+      </>
+  )
+
+  if (mode === 'page') {
+    return (
+      <div data-testid="search-page" className="mx-auto flex h-full w-full max-w-[760px] flex-col px-6 py-6" onKeyDown={onKeyDown}>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-float">
+          {panelContent}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Portal keepMounted>
+      <Dialog.Backdrop className="search-backdrop no-drag fixed inset-0 z-[100]" transition={{ ease: motion.out, duration: motion.micro / 1000 }} exitTransition={{ ease: motion.out, duration: motion.micro / 1000 }} />
+      <MotionPopup ref={popupRef} initialFocus={input} finalFocus={false} data-testid="search" role="dialog" aria-modal="true" aria-label={t('Search and commands')} onKeyDown={onKeyDown}
+        // a click anywhere in the panel keeps typing, arrows and Esc in the search box
+        onMouseDown={(e) => { if (e.target !== input.current) { e.preventDefault(); input.current?.focus() } }}
+        className="search-panel flex max-h-[74vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-float">
+        {panelContent}
       </MotionPopup>
     </Dialog.Portal>
     </Dialog.Root>

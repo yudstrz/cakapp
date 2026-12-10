@@ -6,9 +6,10 @@ import { SPEAKER_COLORS } from '../../../shared/speakerColors'
 import { ScrollFade } from './ScrollFade'
 import { Loading } from './Loading'
 import { useLoadingState } from '../useLoadingState'
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { AudioLines, ArrowDown } from './Icons'
 import type { Segment, TranscriptPartial } from '../../../shared/types'
+import { cleanDisfluencies } from '../../../shared/cleanTranscript'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
 import { hasNamedCallSpeakers, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
@@ -185,10 +186,13 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
+  const [verbatim, setVerbatim] = useState(false)
   const { lines:savedLines, draft, live, loaded, failed, retry } = useLines(id,replacing)
-  const allLines=useMemo(()=>replacing?transcriptReplacement(savedLines,draft):savedLines,[savedLines,draft,replacing])
+  const rawLines=useMemo(()=>replacing?transcriptReplacement(savedLines,draft):savedLines,[savedLines,draft,replacing])
+  const allLines=useMemo(()=>verbatim?rawLines:rawLines.map(l=>({...l,text:cleanDisfluencies(l.text)})),[rawLines,verbatim])
   const loadingPhase = useLoadingState(!loaded && !failed)
-  const { live: liveSaid, previewed } = useLive(id, recording)
+  const { live: rawLiveSaid, previewed } = useLive(id, recording)
+  const liveSaid=useMemo(()=>verbatim?rawLiveSaid:rawLiveSaid.map(s=>({...s,text:cleanDisfluencies(s.text)})),[rawLiveSaid,verbatim])
   // the mic's copy of the call (hidden as an echo) never shows
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
@@ -397,12 +401,24 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const noticeContent = notice && <TranscriptionNotice notice={notice} centered={empty} hasLines={timeline.length > 0} />
   const Surface = inline ? 'section' : 'aside'
 
+  const onTranscriptCopy = useCallback((e: ClipboardEvent<HTMLOListElement>) => {
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return
+    const div = document.createElement('div')
+    for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents())
+    div.querySelectorAll('[data-testid="transcript-time"], .sr-only, .live-dots').forEach((el) => el.remove())
+    const text = (div.innerText || div.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+    if (!text) return
+    e.preventDefault()
+    e.clipboardData.setData('text/plain', text)
+  }, [])
+
   return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
-      <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} />
+      <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} verbatim={verbatim} onToggleVerbatim={() => setVerbatim(v => !v)} />
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">
-        <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
+        <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onCopy={onTranscriptCopy} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
           {!empty && noticeContent && <li className="transcription-notice-slot">{noticeContent}</li>}
           {processing&&!notice&&!replacing&&timeline.length===0&&<li className="transcription-placeholder" aria-hidden="true"><p className="turn-head"><span className="loading-bar" style={{width:42}}/></p><p className="bubble bubble-them"><span className="loading-bar" style={{width:180}}/></p></li>}
           {failed && (timeline.length || processing || playable || notice ? <li><InlineError testId="transcript-read-error" retry={() => retry.current()} /></li>
@@ -417,14 +433,15 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
           {drawn.earlier > 0 && <li className="flex justify-center"><button data-testid="transcript-earlier" onClick={() => { visibility.current?.programmatic(); stick.current = false; setShowAll(true) }} className="ghost-btn">{t('Show earlier lines')}</button></li>}
           {drawn.runs.map(run => <Fragment key={run.k}>
             {turns(run.lines).map((turn) => {
+            const singleMic = allLines.length > 0 && allLines.every(l => l.track === 'me')
             const me = turn[0].track === 'me', first = turn[0]
             const color = me || !('speakerColor' in first) ? undefined : first.speakerColor
             // a name comes with the first final line; until then its place is kept, so nothing moves when it shows
             const named = turn.some((x) => !('live' in x))
             return (
-              <li key={key(first)} data-testid="transcript-turn" data-track={first.track} className={`transcript-turn flex flex-col gap-[5px] ${me ? 'items-end' : 'items-start'}`}>
-                {/* the other side's name heads their turn; the mic's side needs none, its bubbles sit at the end */}
-                <p className={me ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
+              <li key={key(first)} data-testid="transcript-turn" data-track={first.track} className={`transcript-turn flex flex-col gap-[5px] ${me && !singleMic ? 'items-end' : 'items-start'}`}>
+                {/* the other side's name heads their turn; the mic's side needs none unless it's a single-mic recording */}
+                <p className={me && !singleMic ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
                   <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first, hasNamedCallers)}</span>
                   <time className="turn-time tabular-nums text-muted">{clock(first.startMs)}</time>
                 </p>

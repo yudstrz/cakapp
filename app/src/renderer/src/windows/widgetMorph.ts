@@ -43,10 +43,10 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
     if (!el || !layout) return
     const items = [...el.querySelectorAll<HTMLElement>('.widget-details > *')]
     const body = el.querySelector<HTMLElement>('.widget-preview')!
-    const timerWidth = items[2].getBoundingClientRect().width
     const expanded = widgetExpanded(layout, warning)
     morph.current = (immediate = false) => {
       freeze()
+      const timerWidth = Math.ceil(items[2].getBoundingClientRect().width)
       const opened = intent.open, box = opened ? expanded : layout.pill
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
       const duration = opened ? motion.surface : motion.base, easing = opened ? motion.soft : motion.ease
@@ -56,7 +56,8 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
         if (!immediate && (!reduced || 'opacity' in to)) animations.current.push(node.animate([from, to] as Keyframe[], { duration: reduced ? motion.micro : ms, easing: ease, delay: reduced ? 0 : delay, fill: 'both' }))
       }
       animate(el, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: opened ? '16px' : '10px' })
-      const positions = opened ? [[16, 17], [box.width - timerWidth - 43, 18], [box.width - timerWidth - 16, 18.5]] : [[12, 11], [42, 12], [69, 12.5]]
+      const rightPad = 16
+      const positions = opened ? [[16, 17], [box.width - timerWidth - 27 - rightPad, 18], [box.width - timerWidth - rightPad, 18.5]] : [[12, 11], [42, 12], [69, 12.5]]
       items.forEach((item, i) => animate(item, {
         transform: `translate(${positions[i][0]}px,${positions[i][1]}px)`,
         ...(i === 2 ? { opacity: opened ? '0.8' : '0', pointerEvents: opened ? 'auto' : 'none' } : {}),
@@ -80,7 +81,16 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
   useLayoutEffect(() => {
     if (intent.pressed) return
     const timer = card.current?.querySelector<HTMLElement>('[data-testid="widget-time"]')
-    if (timer) window.cakapp.widget.size(open ? 83 + timer.getBoundingClientRect().width : 81, 42)
+    if (timer) {
+      const tw = Math.ceil(timer.getBoundingClientRect().width)
+      window.cakapp.widget.size(open ? Math.max(88, 86 + tw) : 81, 42)
+      if (open && layout && card.current) {
+        const items = [...card.current.querySelectorAll<HTMLElement>('.widget-details > *')]
+        const boxW = widgetExpanded(layout, warning).width
+        if (items[1]) items[1].style.transform = `translate(${boxW - tw - 43}px,18px)`
+        if (items[2]) items[2].style.transform = `translate(${boxW - tw - 16}px,18.5px)`
+      }
+    }
   }, [time, open, layout?.pill.width])
   useEffect(() => {
     let frame = 0, lastPoint = { x: -1, y: -1 }, lastSurface = ''

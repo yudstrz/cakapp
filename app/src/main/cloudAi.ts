@@ -273,13 +273,16 @@ export async function callVercelAiGenerate(params: {
     }
 
     const reader = resp.body.getReader()
+    const cancelReader = () => { void reader.cancel().catch(() => {}) }
+    params.signal?.addEventListener('abort', cancelReader, { once: true })
     const decoder = new TextDecoder()
     let buffer = ''
     let fullText = ''
     let activeModel = modelId
     let currentEvent = ''
 
-    while (true) {
+    try {
+      while (true) {
       const { done, value } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
@@ -324,6 +327,9 @@ export async function callVercelAiGenerate(params: {
           )
         }
       }
+    }
+    } finally {
+      params.signal?.removeEventListener('abort', cancelReader)
     }
 
     return { text: fullText, model: activeModel }

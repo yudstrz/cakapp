@@ -21,6 +21,8 @@ mod calls;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
+mod dictation;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
 mod wincalls;
@@ -33,7 +35,7 @@ use win as os;
 use serde_json::{json, Value};
 use std::io::Write;
 
-const USAGE: &str = "cakapp-system mic-apps | running-apps APP_ID... | browser-title APP_ID | call-watch MS APP_ID...";
+const USAGE: &str = "cakapp-system mic-apps | running-apps APP_ID... | browser-title APP_ID | call-watch MS APP_ID... | dictation-focus | dictation-paste [--shift] [--shift-insert] | dictation-key-watch KEY";
 
 fn out(v: Value) {
     let mut stdout = std::io::stdout().lock();
@@ -68,6 +70,15 @@ fn main() {
             wincalls::watch(every, &args[2..]);
             #[cfg(not(any(target_os = "linux", windows)))]
             fail(&format!("call-watch {every}: Linux and Windows only"))
+        }
+        #[cfg(windows)]
+        Some("dictation-focus") => out(dictation::focus()),
+        #[cfg(windows)]
+        Some("dictation-paste") => out(dictation::paste(&args[1..])),
+        #[cfg(windows)]
+        Some("dictation-key-watch") => {
+            let key = args.get(1).map(String::as_str).unwrap_or("RightShift");
+            dictation::watch_key(key);
         }
         _ => fail(USAGE),
     }

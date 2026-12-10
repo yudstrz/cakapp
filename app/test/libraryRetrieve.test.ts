@@ -159,6 +159,16 @@ describe('gathering across meetings', () => {
     const broad = await t.r('berapa biaya langganan per kursi?')
     expect(broad.items.length).toBeGreaterThan(0)
   })
+  it('handles queries naming a meeting with "tadi" such as "standup tadi bahas apa?" and single-mention short terms', async () => {
+    const t = await rig({ embeds: false })
+    const standup = t.add('Daily Standup', now - 3_600_000, ['Maya'], [[null, 'We discussed Q4 migration blocker.']], '## Standup\n- Q4 migration blocker resolved.')
+    await t.indexer.schedule()
+    const got = await t.r('standup tadi bahas apa?')
+    expect(got.items[0].meetingId).toBe(standup.id)
+    expect(got.items[0].text).toContain('Q4 migration blocker')
+    const rare = await t.r('What was decided on Q4?')
+    expect(rare.items.some((i) => i.meetingId === standup.id)).toBe(true)
+  })
 })
 
 describe('speed', () => {

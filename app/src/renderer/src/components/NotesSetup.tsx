@@ -40,14 +40,29 @@ export function NotesSetup({ go }: { go: (route: string) => void }) {
       })
     } catch { setSkipFailed(true) }
   }
-  const useCloudInstead = async () => {
+  const cancelDownloadOnly = async () => {
     setSkipFailed(false)
     try {
-      await window.cakapp.ai.setConfig({ mode: 'cloud' })
       await window.cakapp.setup.skipNotesDownload()
       setOpen(false)
       toasts.add({
-        title: 'Mode Cloud AI aktif. Unduhan AI offline dilewati.',
+        title: t('Download cancelled. You can turn on local AI later in Settings.'),
+        timeout: 6000,
+      })
+    } catch {
+      setSkipFailed(true)
+    }
+  }
+  const useCloudInstead = async () => {
+    setSkipFailed(false)
+    try {
+      await (window.cakapp.setup.cancelAll ? window.cakapp.setup.cancelAll() : (async () => {
+        await window.cakapp.ai.setConfig({ mode: 'cloud', sttMode: 'cloud' })
+        await window.cakapp.setup.skipNotesDownload()
+      })())
+      setOpen(false)
+      toasts.add({
+        title: t('Switched to Cloud AI. Offline model downloads cancelled.'),
         timeout: 6000,
       })
     } catch {
@@ -88,8 +103,9 @@ export function NotesSetup({ go }: { go: (route: string) => void }) {
                 : upgrading ? t("Once this model is ready, we'll remove the old one.") : t('You can record meetings. AI summaries and Ask work when this finishes.')}</p>
               <div className="notes-download-actions">
                 {failed && <button data-testid="notes-setup-retry" className="workspace-button" disabled={retrying} onClick={() => void retry()}>{retrying ? t('Retrying…') : t('Try again')}</button>}
-                {upgrading && <button data-testid="notes-setup-skip" className="text-action" disabled={setup.notesUpgradeChanging} onClick={() => void skip()}>{t('Skip')}</button>}
-                {!upgrading && <button data-testid="notes-setup-use-cloud" type="button" className="text-action" onClick={() => void useCloudInstead()}>Pakai Cloud AI</button>}
+                {upgrading && <button data-testid="notes-setup-skip" className="workspace-button" disabled={setup.notesUpgradeChanging} onClick={() => void skip()}>{t('Cancel upgrade')}</button>}
+                {!upgrading && <button data-testid="notes-setup-cancel" type="button" className="workspace-button" onClick={() => void cancelDownloadOnly()}>{t('Cancel')}</button>}
+                {!upgrading && <button data-testid="notes-setup-use-cloud" type="button" className="workspace-button primary" onClick={() => void useCloudInstead()}>{t('Use Cloud AI')}</button>}
               </div>
             </div>
             {retryFailed && <p role="alert">{t("Cakapp couldn't restart the download.")}</p>}

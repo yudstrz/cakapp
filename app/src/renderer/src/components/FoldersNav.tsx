@@ -85,6 +85,10 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
                 onAppearance={() => setAppearance(s)} onRename={() => setNaming({ folder: s })} onDelete={() => setDeleting(s)} />
             })}
           </Reorder.Group>
+          <button type="button" data-testid="folder-new-row" className="ghost-btn workspace-nav workspace-folder-new-row" onClick={() => setNaming({})}>
+            <FolderPlus size={14} aria-hidden="true" />
+            <span>{newFolderLabel}</span>
+          </button>
         </LoadingContent>
       </div>
     </nav>

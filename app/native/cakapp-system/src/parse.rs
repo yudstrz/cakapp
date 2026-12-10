@@ -171,12 +171,39 @@ pub fn exe_base(target: &str) -> String {
     t.rsplit('/').next().unwrap_or(t).to_string()
 }
 
-/** argv[0]'s file name from /proc/<pid>/cmdline */
+/** argv[0]'s file name from /proc/<pid>/cmdline, tolerating space-joined long command lines */
 pub fn argv0_base(cmdline: &[u8]) -> Option<String> {
     let first = cmdline.split(|b| *b == 0).next()?;
     let s = String::from_utf8_lossy(first);
-    let base = s.rsplit('/').next()?.to_string();
+    let tok = s.split_whitespace().next().unwrap_or(&s);
+    let base = tok.rsplit('/').next()?.to_string();
     (!base.is_empty()).then_some(base)
+}
+
+/**
+ * Extracts executable basenames across an entire /proc/<pid>/cmdline (handling single long
+ * space-separated command lines, wrapper binaries like env/sh, and Flatpak launchers).
+ */
+pub fn cmdline_names(cmdline: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for raw_arg in cmdline.split(|b| *b == 0) {
+        let text = String::from_utf8_lossy(raw_arg);
+        for tok in text.split_whitespace() {
+            if tok.starts_with('-') || tok.contains('=') {
+                continue;
+            }
+            let base = tok.rsplit('/').next().unwrap_or(tok).trim();
+            if !base.is_empty() && base.len() <= 80 && seen.insert(base.to_string()) {
+                out.push(base.to_string());
+                // Avoid scanning deep data file arguments past the first few command tokens.
+                if out.len() >= 6 {
+                    return out;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A UI Automation control type (UIA_ButtonControlTypeId = 50000 ...) by the role AT-SPI gives the same thing, so

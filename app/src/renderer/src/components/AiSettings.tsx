@@ -262,19 +262,10 @@ export function AiSettings() {
 
       <div className="settings-group auth-settings-body">
         <p className="settings-description">
-          Pilih AI Lokal untuk pemrosesan 100% offline di komputer ini, atau Cloud AI menggunakan kunci bersama yang dikelola di server Cakapp tanpa perlu memasukkan API key.
+          Utama: Cloud AI instan tanpa mengunduh model besar. AI Lokal (offline di komputer) tersedia sebagai pilihan opsional di bawah ini.
         </p>
 
         <div className="auth-mode-row mt-3">
-          <button
-            type="button"
-            className="auth-mode"
-            aria-pressed={config.mode === 'local'}
-            onClick={() => void switchMode('local')}
-            disabled={busy}
-          >
-            AI Lokal (100% Offline)
-          </button>
           <button
             type="button"
             className="auth-mode"
@@ -282,24 +273,36 @@ export function AiSettings() {
             onClick={() => void switchMode('cloud')}
             disabled={busy}
           >
-            Cloud AI (Server Bersama)
+            Cloud AI (Direkomendasikan)
+          </button>
+          <button
+            type="button"
+            className="auth-mode"
+            aria-pressed={config.mode === 'local'}
+            onClick={() => void switchMode('local')}
+            disabled={busy}
+          >
+            AI Lokal (Opsional · Offline)
           </button>
         </div>
 
         {config.mode === 'local' && (
           <div className="auth-status-card auth-guest-active mt-4">
             <div className="auth-badge guest">
-              <span>Mode Lokal Aktif</span>
+              <span>Mode Lokal Aktif (Opsional)</span>
             </div>
             <p className="settings-description">
-              Notulen dan ringkasan rapat diproses langsung di perangkat Anda tanpa mengirim transkrip ke internet.
+              Notulen dan ringkasan rapat diproses langsung di perangkat Anda (±5 GB model offline).
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 className="workspace-button"
                 disabled={busy}
-                onClick={() => void window.cakapp.setup.downloadNotesModel()}
+                onClick={() => {
+                  void window.cakapp.setup.retry()
+                  void window.cakapp.setup.downloadNotesModel()
+                }}
               >
                 Unduh / Lanjutkan Model Offline
               </button>
@@ -307,9 +310,12 @@ export function AiSettings() {
                 type="button"
                 className="workspace-button"
                 disabled={busy}
-                onClick={() => void switchMode('cloud')}
+                onClick={() => {
+                  void window.cakapp.setup.skipNotesDownload()
+                  void switchMode('cloud')
+                }}
               >
-                Beralih ke Cloud AI (Tanpa Unduh)
+                Kembali ke Cloud AI (Batalkan Unduh)
               </button>
             </div>
           </div>
@@ -469,20 +475,20 @@ export function AiSettings() {
             <button
               type="button"
               className="auth-mode"
-              aria-pressed={config.sttMode === 'local'}
-              onClick={() => void switchSttMode('local')}
-              disabled={busy}
-            >
-              Default: Whisper Lokal (Offline)
-            </button>
-            <button
-              type="button"
-              className="auth-mode"
               aria-pressed={config.sttMode === 'cloud'}
               onClick={() => void switchSttMode('cloud')}
               disabled={busy}
             >
-              Default: Cloud AI (API Key Server)
+              Cloud AI (Direkomendasikan)
+            </button>
+            <button
+              type="button"
+              className="auth-mode"
+              aria-pressed={config.sttMode === 'local'}
+              onClick={() => void switchSttMode('local')}
+              disabled={busy}
+            >
+              Whisper Lokal (Opsional · Offline)
             </button>
           </div>
 

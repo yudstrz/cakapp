@@ -6,7 +6,7 @@ import { Tooltip } from '@base-ui/react/tooltip'
 import { ActionTooltipPopup } from './ActionTooltipPopup'
 import { useSidebarPeek } from '../useSidebarPeek'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, UserRound } from './Icons'
+import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, Upload, UserRound, X } from './Icons'
 import { Logo } from './Logo'
 import type { AuthState, MeetingView, Folder, WidgetView } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
@@ -29,6 +29,24 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const [recording, setRecording] = useState<WidgetView | null>(null)
   const [auth, setAuth] = useState<AuthState>()
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [granolaDismissed, setGranolaDismissed] = useState(() => {
+    try { return window.localStorage.getItem('sidebar.granolaImportDismissed') === 'true' } catch { return false }
+  })
+  const [ribbonHeight, setRibbonHeight] = useState<number>(() => {
+    try { const n = Number(window.localStorage.getItem('sidebar.ribbonHeight')); return Number.isFinite(n) && n >= 36 && n <= 160 ? n : 42 } catch { return 42 }
+  })
+  const startRibbonResize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const startY = e.clientY, base = ribbonHeight
+    const move = (ev: PointerEvent) => {
+      const next = Math.max(36, Math.min(160, Math.round(base + (ev.clientY - startY))))
+      setRibbonHeight(next)
+      try { window.localStorage.setItem('sidebar.ribbonHeight', String(next)) } catch {}
+    }
+    const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop) }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop)
+  }
   useEffect(() => {
     let active = true
     let loggedIn = false
@@ -152,13 +170,40 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
       </div>
     </header>
     <div ref={peek.panel} id="workspace-sidebar" className="workspace-folders-ribbon" role="complementary" aria-label={t('Main navigation')}
+      style={{ minHeight: `${ribbonHeight}px` }}
       inert={!sidebarVisible} aria-hidden={!sidebarVisible} onPointerEnter={peek.cancel} onPointerLeave={peek.leave}>
       <div className="workspace-ribbon-inner">
         <FoldersNav folders={folders} route={route} go={navigate} />
         <div className="workspace-ribbon-right">
+          {!granolaDismissed && (
+            <div data-testid="sidebar-import-card" className="inline-flex items-center gap-1.5 rounded-md border border-line bg-bg px-2.5 py-1 text-xs">
+              <button
+                type="button"
+                data-testid="sidebar-import-granola"
+                onClick={() => navigate('/settings/import')}
+                className="inline-flex items-center gap-1.5 text-muted hover:text-ink"
+              >
+                <Upload size={12} aria-hidden="true" />
+                <span>{t('Import from Granola')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="sidebar-import-dismiss"
+                aria-label={t('Dismiss')}
+                onClick={() => {
+                  setGranolaDismissed(true)
+                  try { window.localStorage.setItem('sidebar.granolaImportDismissed', 'true') } catch {}
+                }}
+                className="ghost-btn p-0.5 text-muted hover:text-ink"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <FinishSetup />
         </div>
       </div>
+      <div className="workspace-ribbon-resize no-drag" role="separator" aria-orientation="horizontal" aria-label={t('Resize folders bar')} onPointerDown={startRibbonResize} />
     </div>
     {authModalOpen && (
       <Modal

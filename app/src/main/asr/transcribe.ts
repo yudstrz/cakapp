@@ -3,7 +3,7 @@ import type { Track } from '../capture'
 import type { Chunk } from './chunker'
 import { languageName } from './appleSpeech'
 import { tokens } from './echo'
-import { isPromptEcho, isSilenceGuess, withoutPromptLabel } from './hallucination'
+import { isPromptEcho, isShortAckNoise, isSilenceGuess, withoutPromptLabel } from './hallucination'
 
 /** What a chunk turns into: lines on meeting time. The meeting and the speaker are added where they are saved. */
 export type Line = Omit<Segment, 'id' | 'meetingId' | 'speaker'> & {
@@ -86,6 +86,7 @@ export function createTranscriber(o: Opts): Transcribe {
     const prompt = o.prompt?.() ?? ''
     // under 300 ms of clearly loud audio: a faint sound, where whisper's stock lines are made up
     const faint = c.clearMs !== undefined && c.clearMs < MIN_CLEAR_MS
+    const briefBurst = c.clearMs !== undefined && c.clearMs < 600
     const send = async () => {
       const form = new FormData()
       form.set('file', new Blob([new Uint8Array(wavBytes(c.samples))], { type: 'audio/wav' }), 'chunk.wav')
@@ -118,8 +119,11 @@ export function createTranscriber(o: Opts): Transcribe {
       const text = withoutPromptLabel(said, prompt)
       if (!text || NOISE.test(text)) continue
       if ((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) continue
-      // read back from the prompt, or a stock line over a faint sound: whisper had nothing to read
-      if (isPromptEcho(text, prompt) || (faint && isSilenceGuess(text))) continue
+      if (c.track === 'them' && (s.no_speech_prob ?? 0) > 0.5 && (s.avg_logprob ?? 0) < -0.75) continue
+      // System notification chimes and screenshot shutters produce brief bursts on the remote track -> "Yeah." / "Okay."
+      if (c.track === 'them' && isShortAckNoise(text) && (briefBurst || ((s.end - s.start) < 1.1 && ((s.no_speech_prob ?? 0) > 0.25 || (s.avg_logprob ?? 0) < -0.55)))) continue
+      // read back from the prompt, or a stock line over a faint/silent sound: whisper had nothing to read
+      if (isPromptEcho(text, prompt) || ((faint || (c.track === 'them' && ((s.no_speech_prob ?? 0) > 0.35 || (s.avg_logprob ?? 0) < -0.75))) && isSilenceGuess(text))) continue
       // the label's words (through the one carrying its colon) go with it
       const kept = text === said ? s.words : s.words?.slice((s.words.findIndex((w) => w.word.includes(':')) + 1) || 0)
       const words = kept?.map((w) => ({ text: w.word, startMs: Math.round(c.startMs + w.start * 1000), endMs: Math.round(c.startMs + w.end * 1000) }))

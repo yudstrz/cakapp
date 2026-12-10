@@ -33,7 +33,8 @@ type Rule = { re: RegExp; range: (m: RegExpMatchArray, now: number) => [number, 
 const RULES: Rule[] = [
   { re: /\b(?:in |over |during )?the (?:past|last) (\d{1,3}) days\b/i, range: (m, now) => [now - Number(m[1]) * DAY, now] },
   { re: /\b(?:dalam )?(\d{1,3}) hari (?:terakhir|belakangan|ke belakang)\b/i, range: (m, now) => [now - Number(m[1]) * DAY, now] },
-  { re: /\btoday\b|\bthis (?:morning|afternoon|evening)\b|\b(?:hari|hair|pagi|siang|sore|malam) ini\b/i, range: (_m, now) => [midnight(now), addDays(now, 1)] },
+  { re: /\btoday\b|\btadi\b|\bthis (?:morning|afternoon|evening)\b|\b(?:hari|hair|pagi|siang|sore|malam) ini\b/i, range: (_m, now) => [midnight(now), addDays(now, 1)] },
+  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, range: (m) => { const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])); return Number.isNaN(d.getTime()) ? undefined : [d.getTime(), addDays(d.getTime(), 1)] } },
   { re: /\bkemarin lusa\b/i, range: (_m, now) => [addDays(now, -2), addDays(now, -1)] },
   { re: /\byesterday\b|\bkemarin\b/i, range: (_m, now) => [addDays(now, -1), midnight(now)] },
   { re: /\b(this|last|past) week\b/i, range: (m, now) => {

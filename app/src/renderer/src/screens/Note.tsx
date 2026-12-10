@@ -112,7 +112,14 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   const reducedMotion = useReducedMotion()
   const summaryState = useSummaryPresentation(notes, reducedMotion)
   const hasEnhanced = m?.id === id && m.state !== 'prepared' && m.state !== 'recording' && !!notes && notes.status !== 'idle'
-  const finishing = stopRequested && !hasEnhanced
+  const finishing = stopRequested && (!m || m.id !== id || m.state === 'recording' || !!m.stopSavePending)
+  useEffect(() => {
+    setFinishing(false)
+    requestFinish(false)
+  }, [id])
+  useEffect(() => {
+    if (stopRequested && m?.id === id && m.state !== 'recording' && !m.stopSavePending) setFinishing(false)
+  }, [stopRequested, m?.id, m?.state, m?.stopSavePending, id])
   const summaryPending = notes?.status === 'waiting' || notes?.status === 'writing'
   // Reduced motion selects Summary in the very render that first exposes its tab.
   const instantSummary = finishRequested && hasEnhanced && reducedMotion
@@ -418,6 +425,12 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                     </RecordingAction>
                   </>}
                   {finishing && <span data-testid="note-finishing" role="status" className="note-finishing">{t('Stopping…')}</span>}
+                  {!finishing && !transcribing && m.state === 'stopped' && m.transcriptionPending && !summaryPending && (
+                    <span data-testid="note-transcribing-status" role="status" className="note-finishing">{t('Transcribing…')}</span>
+                  )}
+                  {!finishing && !transcribing && summaryPending && (
+                    <span data-testid="note-summarizing-status" role="status" className="note-finishing">{t('Summarizing…')}</span>
+                  )}
                   {!finishing && (summaryPending || (!transcribing && m.source !== 'audio-file')) && (m.state === 'stopped' || m.state === 'done') && !m.stopSavePending && !trashed && <button data-testid="note-resume" disabled={starting && !summaryPending} onClick={() => { if (summaryPending) void window.cakapp.notes.stop(id).catch(console.error); else void resumeRecording() }}
                     aria-label={resumeLabel} className="workspace-button note-resume-action" title={summaryPending ? resumeLabel : t('Resume recording in this note')}>
                     {!summaryPending && <Mic className="flex-none" size={14} aria-hidden="true" />}

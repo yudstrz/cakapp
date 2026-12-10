@@ -11,6 +11,9 @@ import type { CalEvent, CalendarSource, CalendarStatus } from '../main/calendar'
 export type CalendarLinkInfo = { id: string; name: string; host: string }
 import type { Access, PermissionKind, PermissionStatus } from '../main/permissions'
 import type { Capabilities } from './platform'
+import type { DictationConfig, DictationPasteMode, DictationState, DictationTriggerMode, DictationVoiceMode } from './dictation'
+import type { IphonePairingState, PairedIphoneDevice } from '../main/iphonePairing'
+export type { IphonePairingState, PairedIphoneDevice }
 export type { Access, PermissionKind, PermissionStatus }
 export type { HardwareCheckReport } from '../main/hardware'
 /** one first-run question: a permission, or open at login last */
@@ -23,6 +26,9 @@ export type DeleteRecordingResult = 'deleted' | 'missing' | 'recording' | 'not-t
 
 export type Theme = 'light' | 'dark' | 'system'
 export type AppVisibility = 'both' | 'menu-bar' | 'dock'
+export type TranscriptionTiming = 'during' | 'after' | 'manual'
+export type SummaryTiming = 'after' | 'manual'
+export type InstalledModelInfo = { name: string; kind: 'asr' | 'llm' | 'embed'; bytes: number; inUse: boolean; path: string }
 export type AuthUser = { id: string; email: string; name: string }
 export type AuthState = { configured: boolean; secureStorage: boolean; user: AuthUser | null; google?: boolean; webPortalUrl?: string }
 export type AuthResult = { ok: true; state: AuthState; message?: 'check-email' | 'browser-opened' } | { ok: false; error: string }
@@ -126,9 +132,11 @@ export type CakappApi = {
   }
   setup: {
     state(): Promise<SetupState>
+    models(): Promise<InstalledModelInfo[]>
     /** called with each change; returns the way to stop listening */
     onState(cb: (s: SetupState) => void): () => void
     retry(): Promise<void>
+    cancelAll(): Promise<void>
     skipNotesDownload(): Promise<void>
     downloadNotesModel(): Promise<void>
     skipUpgrade(): Promise<void>
@@ -141,6 +149,13 @@ export type CakappApi = {
     act(action: PromptAction): void
   }
   /** the small recording widget */
+  dictation: {
+    state(): Promise<DictationState>
+    onState(cb: (s: DictationState) => void): () => void
+    toggle(): Promise<void>
+    stop(): Promise<void>
+    cancel(): Promise<void>
+  }
   widget: {
     state(): Promise<WidgetView | null>
     onState(cb: (v: WidgetView | null) => void): () => void
@@ -286,8 +301,18 @@ export type CakappApi = {
     export(): Promise<{ ok: true; meetings: number } | { ok: false; error: 'cancelled' | 'failed' } | { ok: false; error: 'unsaved'; meetingId: string }>
     /** asks for a backup, then adds what is new in it */
     import(): Promise<{ ok: true; added: number; skipped: number } | { ok: false; error: 'cancelled' | 'recording' | 'newer' | 'invalid' | 'failed' }>
+    importGranolaFolder(): Promise<{ ok: true; added: number; skipped: number } | { ok: false; error: 'cancelled' | 'recording' | 'empty' | 'failed' }>
+    importGranolaConnect(token: string): Promise<{ ok: true; added: number; skipped: number } | { ok: false; error: 'recording' | 'invalid' | 'failed'; message?: string }>
     /** the file just exported, in Finder */
     show(): void
+  }
+  iphone: {
+    state(): Promise<IphonePairingState>
+    refreshNetwork(): Promise<IphonePairingState>
+    pair(device: { id?: string; name: string; model: string }): Promise<PairedIphoneDevice>
+    unpair(id: string): Promise<boolean>
+    trashRecording(id: string): Promise<boolean | string>
+    onState(cb: (state: IphonePairingState) => void): () => void
   }
   /** a meeting's recording, played at cakapp-audio://<meetingId>/<track> */
   audioUpload: {
@@ -381,8 +406,8 @@ export type CakappApi = {
     restoreNudge(): Promise<void>
   }
   settings: {
-    /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
-    get(): Promise<{ theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Cakapp's */ systemLocale: string; myName: string; macName: string; accountProfile?: AuthUser; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; includeRecordingCredit: boolean; keepRecordings: boolean; cloudAudioUpload: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string; modelsDir: string; customModelsDir?: string; markdownBackupDir?: string; markdownBackupAudio: boolean; improvedAsk: boolean }>
+    /** get: myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
+    get(): Promise<{ theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Cakapp's */ systemLocale: string; myName: string; macName: string; accountProfile?: AuthUser; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; preMeetingReminder: boolean; includeRecordingCredit: boolean; keepRecordings: boolean; cloudAudioUpload: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; modelsDir: string; customModelsDir?: string; markdownBackupDir?: string; markdownBackupAudio: boolean; improvedAsk: boolean; speakerDiarization: boolean; dictation: DictationConfig }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
@@ -393,6 +418,7 @@ export type CakappApi = {
     setAppVisibility(choice: AppVisibility): Promise<void>
     setStopWhenCallEnds(on: boolean): Promise<void>
     setRecordingReminder(on: boolean): Promise<void>
+    setPreMeetingReminder(on: boolean): Promise<void>
     setIncludeRecordingCredit(on: boolean): Promise<void>
     setKeepRecordings(on: boolean): Promise<void>
     setCloudAudioUpload(on: boolean): Promise<void>
@@ -405,6 +431,8 @@ export type CakappApi = {
     onLanguage(cb: (locale: string) => void): () => void
     /** English only or Multi-language: the meeting being recorded and the next ones */
     setSpoken(v: import('./spoken').Spoken): Promise<void>
+    setTranscriptionTiming(v: TranscriptionTiming): Promise<void>
+    setSummaryTiming(v: SummaryTiming): Promise<void>
     /** Choose or reset a custom folder where downloaded AI models are stored (#88) */
     pickModelsDir(): Promise<string | null>
     resetModelsDir(): Promise<string>
@@ -414,6 +442,15 @@ export type CakappApi = {
     setMarkdownBackupAudio(on: boolean): Promise<void>
     syncMarkdownBackup(): Promise<void>
     setImprovedAsk(on: boolean): Promise<void>
+    setSpeakerDiarization(on: boolean): Promise<void>
+    setDictationEnabled(on: boolean): Promise<void>
+    setDictationShortcut(shortcut: string): Promise<void>
+    setDictationTriggerMode(mode: DictationTriggerMode): Promise<void>
+    setDictationLanguage(lang: import('./spoken').Spoken | 'auto'): Promise<void>
+    setDictationVoice(voice: DictationVoiceMode): Promise<void>
+    setDictationMic(mic: string | null): Promise<void>
+    setDictationPasteMode(mode: DictationPasteMode): Promise<void>
+    setDictationSound(on: boolean): Promise<void>
   }
   /** finds meetings by date, title, attendees, folders, transcript and notes; nothing typed: the latest. folder: only the meetings in it */
   search: { query(q: string, folder?: string, people?: Person[]): Promise<SearchResult[]>; people(): Promise<Person[]> }
@@ -459,6 +496,8 @@ export type SetupState = {
   /** 0 to 1 over what ready waits for */
   fraction: number
   message?: string
+  /** True when firewall, proxy, or TLS rules likely blocked downloading models. */
+  networkBlocked?: boolean
   /** Speech is ready, but the first notes-model download failed. Recording and transcription still work. */
   notesError?: string
   /** First notes-model progress (0 to 1), retained on failure until retry or completion. */
@@ -530,7 +569,8 @@ export type TranscriptPartial = { meetingId: string; track: 'me' | 'them'; start
 export type PromptView =
   | { kind: 'start'; key: string; app: string | null; /** the event's title; empty when there is none */ title: string }
   | { kind: 'stop'; meetingId: string; title: string }
-export type PromptAction = 'take-notes' | 'close' | 'stop' | 'keep-going'
+  | { kind: 'upcoming'; eventId: string; title: string; startAt: number; url: string | null }
+export type PromptAction = 'take-notes' | 'prepare-note' | 'close' | 'stop' | 'keep-going'
 
 /** A microphone on this Mac: its Core Audio UID, its name, and whether the Mac uses it now (Auto records with that one) */
 export type MicDevice = { id: string; name: string; isDefault: boolean }
@@ -586,6 +626,6 @@ export type ConversationSummary = { id: string; title: string; updatedAt: number
 
 /** enabled: in Settings. clients: apps connected now. command: the program to give an AI app */
 /** changes: AI apps may also change meetings, notes and a few settings (off unless turned on) */
-export type McpStatus = { enabled: boolean; changes: boolean; clients: string[]; command: string }
+export type McpStatus = { enabled: boolean; changes: boolean; clients: string[]; command: string; npxCommand?: string }
 /** Settings → Updates. available: this build updates itself (not in development or a preview); next: the version found */
 export type UpdateStatus = { version: string; available: boolean; on: boolean; state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'; next?: string; dismissed?: boolean }

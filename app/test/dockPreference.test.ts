@@ -153,15 +153,16 @@ it('restores the pill before removing the recording indicator, and guards Dock o
   expect(get()).toBe(true)
 })
 
-it.each(['win32', 'linux'])('keeps the pill on for imported and hand-edited settings on %s', os => {
+it.each(['win32', 'linux'])('allows turning the recording pill off on %s while still keeping it on Dock-only Mac', os => {
   const dir = mkdtempSync(join(tmpdir(), 'recording-pill-platform-')); dirs.push(dir)
   const file = join(dir, 'settings.json')
   updateSettings(file, { showRecordingPill: false })
   const deps = hook(file, vi.fn(), vi.fn(), os)
   const prefs = hookPreferences(deps)
-  handlers.get('settings:recording-pill')!(null, false)
+  expect(handlers.get('settings:get')!().showRecordingPill).toBe(false)
+  handlers.get('settings:recording-pill')!(null, true)
   expect(handlers.get('settings:get')!().showRecordingPill).toBe(true)
   prefs.setRecordingPill(false)
-  expect(loadSettings(file).showRecordingPill).toBeUndefined()
+  expect(loadSettings(file).showRecordingPill).toBe(false)
   expect(visibilityOf({ showInMenuBar: false, showRecordingPill: false }, 'darwin').showRecordingPill).toBe(true)
 })

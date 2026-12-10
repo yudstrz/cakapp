@@ -15,6 +15,11 @@ import { createNotesModel } from '../src/main/notes/model'
 import { FakeEngine } from '../src/main/notes/fake'
 import { createQueue } from '../src/main/notes/queue'
 
+vi.mock('../src/main/cloudAi', () => ({
+  isCloudAiAvailable: () => false,
+  createCloudLlm: vi.fn(),
+}))
+
 const catalog = bundled as unknown as Catalog
 const m1max: Hardware = { os: 'darwin', arch: 'arm64', cpuModel: 'Apple M1 Max', totalRamGB: 32, freeDiskGB: 500, gpu: { kind: 'unified', name: 'Apple M1 Max', vramGB: 24 } }
 const mac8: Hardware = { os: 'darwin', arch: 'arm64', cpuModel: 'Apple M1', totalRamGB: 8.6, freeDiskGB: 500, gpu: { kind: 'unified', name: 'Apple M1', vramGB: 6 } }
@@ -814,5 +819,62 @@ describe('optional better notes model', () => {
     expect(existsSync(bigger)).toBe(true)
     expect(c.state.notesUpgradeInstalled).toBe(true)
     expect(c.state.notesUpgradeChanging).toBeUndefined()
+  })
+
+  it('uses manually placed models without downloading and reports downloaded model inventory with in-use status', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'Cakapp-manual-setup-'))
+    const asrName = name(turboUrl)
+    mkdirSync(join(root, 'asr'), { recursive: true })
+    writeFileSync(join(root, 'asr', asrName), Buffer.alloc(1024))
+    const rec = recorder()
+    const c = new SetupController({ getHardware: async () => m1max, getCatalog: async () => catalog, modelsDir: root, download: rec.deps, sha256Override: 'FAKE', retryDelaysMs: [0] })
+    await c.start()
+    await c.idle()
+    expect(rec.asked).not.toContain(turboUrl)
+    const inv = c.modelsInventory()
+    expect(inv.some((m) => m.name === asrName && m.kind === 'asr' && m.inUse && m.bytes === 1024)).toBe(true)
+  })
+
+  it('marks network-blocked download failures clearly', async () => {
+    const { c } = setup({
+      download: {
+        ...recorder().deps,
+        download: async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:443') },
+      },
+    })
+    await c.start()
+    expect(c.state.phase).toBe('error')
+    expect(c.state.networkBlocked).toBe(true)
+    expect(c.state.message).toMatch(/firewall|proxy|manual/i)
+  })
+
+  it('cancels all downloads and switches immediately to ready Cloud mode when useCloudModeOnly is called', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'Cakapp-cancel-cloud-'))
+    let skipped = false
+    const inner = fakeDownloadDeps({ stepMs: 0 })
+    const c = new SetupController({
+      getHardware: async () => m1max,
+      getCatalog: async () => catalog,
+      modelsDir: root,
+      notesPreference: { load: () => skipped, save: (v) => { skipped = v } },
+      download: {
+        ...inner,
+        download: (_u, dir, fileName, _onProgress, signal) => new Promise((_resolve, reject) => {
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(join(dir, fileName + '.part'), 'partial')
+          signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        }),
+      },
+      sha256Override: 'FAKE',
+      retryDelaysMs: [0],
+    })
+    const runPromise = c.start()
+    await vi.waitFor(() => expect(c.state.phase).toBe('downloading'))
+    await c.useCloudModeOnly()
+    await runPromise
+    expect(skipped).toBe(true)
+    expect(c.state.phase).toBe('ready')
+    expect(c.state.fraction).toBe(1)
+    expect(existsSync(join(root, 'asr', name(turboUrl) + '.part'))).toBe(false)
   })
 })

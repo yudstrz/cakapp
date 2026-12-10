@@ -15,7 +15,7 @@ const MIN_CUT_CHARS = 3
 export function isPromptEcho(text: string, prompt: string): boolean {
   const t = tokens(text)
   const p = tokens(prompt)
-  if (t.length < MIN_ECHO_TOKENS || t.length > p.length + 1) return false
+  if (t.length < MIN_ECHO_TOKENS || t.length > p.length + 2) return false
   const same = (k: number, w: string) => w === t[k] || (k === t.length - 1 && t[k].length >= MIN_CUT_CHARS && w.startsWith(t[k]))
   // the longest stretch of the line that reads the prompt word for word
   let run = 0
@@ -24,23 +24,45 @@ export function isPromptEcho(text: string, prompt: string): boolean {
     while (a + n < t.length && i + n < p.length && same(a + n, p[i + n])) n++
     run = Math.max(run, n)
   }
-  return run === t.length || (run >= LONG_ECHO_TOKENS && t.length - run <= 1)
+  if (run === t.length || (run >= LONG_ECHO_TOKENS && t.length - run <= 1)) return true
+  // Also catch lines made almost entirely of prompt hint words ("We talk about Acme and Zentrik")
+  const pSet = new Set(p)
+  const overlap = t.filter((w, k) => pSet.has(w) || (k === t.length - 1 && w.length >= MIN_CUT_CHARS && p.some((pw) => pw.startsWith(w)))).length
+  return t.length >= 3 && overlap === t.length
 }
 
 /** whisper's stock lines on quiet audio, from video subtitles; whole lines only */
 const GUESSES = new Set([
   'you', 'thank you', 'thank you very much', 'thanks', 'thanks for watching', 'thank you for watching', 'thanks for watching bye',
+  'thanks for listening', 'thank you for listening', 'see you next time', 'peace', 'all rights reserved', 'subscribe to my channel',
   'thank you bye', 'bye', 'bye bye', 'please subscribe', 'like and subscribe', 'for more information visit www fema org',
   'subtitles by the amara org community', 'untertitel der amara org community', 'sous titres réalisés para la communauté d amara org',
   'sous titres réalisés par la communauté d amara org', 'ご視聴ありがとうございました', 'продолжение следует',
-  'gracias por ver', 'gracias por ver el video', 'gracias por su atención', 'suscríbete',
+  'gracias por ver', 'gracias por ver el video', 'gracias por ver el vídeo', 'gracias por ver este video', 'gracias por su atención',
+  'gracias por acompañarnos', 'suscríbete', 'suscríbete al canal', 'no olvides suscribirte', 'dale like y suscríbete',
+  'subtítulos realizados por la comunidad de amara org', 'subtítulos por la comunidad de amara org', 'subtítulos en español',
+  'hasta la próxima', 'continuará', 'música', 'aplausos', 'risas', 'silencio',
+  'music', 'applause', 'laughter', 'silence',
   'terima kasih telah menonton', 'terima kasih sudah menonton', 'terima kasih banyak', 'terima kasih',
   'sampai jumpa', 'sampai jumpa lagi', 'jangan lupa subscribe', 'like dan subscribe', 'selamat menonton',
   'subtitel oleh komunitas amara org',
 ].map((x) => tokens(x).join(' ')))
 
+const SPANISH_SUBTITLE_RE = /\b(?:subt[ií]tulos?\s+(?:realizados|por|en)|comunidad\s+de\s+amara|gracias\s+por\s+(?:ver|acompa[ñn]arnos)|suscr[ií]bete|no\s+olvides\s+suscribirte)\b/i
+
+/** Single-word acknowledgements that Whisper hallucinates over brief system sounds (notifications, screenshot shutters). */
+const SHORT_ACK_NOISE = new Set([
+  'yeah', 'yes', 'yep', 'ok', 'okay', 'oh', 'hmm', 'uh huh', 'uhhuh', 'mm hmm', 'mmm', 'mhm',
+  'right', 'sure', 'no', 'nah', 'ah', 'eh', 'ya', 'oke',
+])
+
+export const isShortAckNoise = (text: string): boolean => SHORT_ACK_NOISE.has(tokens(text).join(' '))
+
 /** One of whisper's stock lines for silence. Only dropped where the audio was not clearly speech: people do say thank you. */
-export const isSilenceGuess = (text: string): boolean => GUESSES.has(tokens(text).join(' '))
+export const isSilenceGuess = (text: string): boolean => {
+  const norm = tokens(text).join(' ')
+  return GUESSES.has(norm) || SPANISH_SUBTITLE_RE.test(text)
+}
 
 /**
  * Whisper sometimes reads names from its prompt back as a speaker label before real speech ("Eric and Sam Lee: so let

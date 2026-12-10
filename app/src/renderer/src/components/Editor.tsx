@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { Mark } from '@tiptap/core'
+import { Mark, Node } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { docToMd, mdToDoc } from '../../../shared/markdown'
@@ -15,6 +15,38 @@ const Mine = Mark.create({
   inclusive: false,
   parseHTML: () => [{ tag: 'span[data-mine]' }],
   renderHTML: () => ['span', { 'data-mine': '', class: 'mine' }, 0],
+})
+
+const Table = Node.create({
+  name: 'table',
+  group: 'block',
+  content: 'tableRow+',
+  isolating: true,
+  parseHTML: () => [{ tag: 'table' }],
+  renderHTML: () => ['table', ['tbody', 0]],
+})
+
+const TableRow = Node.create({
+  name: 'tableRow',
+  content: '(tableHeader | tableCell)+',
+  parseHTML: () => [{ tag: 'tr' }],
+  renderHTML: () => ['tr', 0],
+})
+
+const TableHeader = Node.create({
+  name: 'tableHeader',
+  content: 'paragraph+',
+  isolating: true,
+  parseHTML: () => [{ tag: 'th' }],
+  renderHTML: () => ['th', 0],
+})
+
+const TableCell = Node.create({
+  name: 'tableCell',
+  content: 'paragraph+',
+  isolating: true,
+  parseHTML: () => [{ tag: 'td' }],
+  renderHTML: () => ['td', 0],
 })
 
 /**
@@ -53,6 +85,10 @@ export function Editor(p: {
       }),
       Placeholder.configure({ placeholder: p.placeholder ?? '' }),
       Mine,
+      Table,
+      TableRow,
+      TableHeader,
+      TableCell,
       StreamingInk,
     ],
     content: mdToDoc(p.markdown, { streaming: p.streaming }),

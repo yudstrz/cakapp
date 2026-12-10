@@ -15,3 +15,20 @@ it('shows a plain notification on the recording reminders step', () => {
   expect(html).toContain('Start recording')
   expect(html).not.toContain('ob-prompt-countdown')
 })
+
+it('defaults to lightweight Cloud AI on welcome and shows Cancel when downloading locally', () => {
+  const welcomeHtml = renderToStaticMarkup(createElement(Onboarding, {
+    state: { phase: 'downloading', fraction: 0.05 },
+    plan: { intro: true, steps: [] },
+    onDone: () => {},
+  }))
+  expect(welcomeHtml).toContain('data-testid="onboarding-cloud-badge"')
+  expect(welcomeHtml).toContain('data-testid="setup-status-cancel"')
+
+  const progressHtml = renderToStaticMarkup(createElement(Onboarding, {
+    state: { phase: 'downloading', fraction: 0.2 },
+    plan: { intro: false, steps: [] },
+    onDone: () => {},
+  }))
+  expect(progressHtml).toContain('data-testid="setup-cancel"')
+})

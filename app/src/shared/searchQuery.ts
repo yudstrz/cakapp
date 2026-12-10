@@ -23,8 +23,20 @@ const stopWords = new Set(['with', 'about', 'from', 'on', 'the', 'a', 'and', 'me
 export const searchWords = (text: string) => text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !stopWords.has(w))
 const parsers: Record<string, Chrono> = { en, de, fr, ja, pt, nl, ru, es, uk, it, sv, fi, vi, id, ar, 'zh-cn': hans, 'zh-tw': hant }
 
+const safeLocale = (raw: string): string => {
+  const cleaned = raw.trim().replace(/@.*$/, '').replace(/\..*$/, '').replace(/_/g, '-')
+  if (!cleaned) return 'en-US'
+  try {
+    return Intl.getCanonicalLocales(cleaned)[0] ?? 'en-US'
+  } catch {
+    return 'en-US'
+  }
+}
+
 /** Calendar boundaries use local dates, including days that are not 24 hours long. */
 export function parseSearchQuery(query: string, { now = new Date(), locale = new Intl.DateTimeFormat().resolvedOptions().locale, language = locale }: SearchOptions = {}) {
+  const normalizedLocale = safeLocale(locale)
+  const normalizedLanguage = safeLocale(language)
   let date: SearchDate | undefined
   let dateSpan: { start: number; end: number } | undefined
   let text = query
@@ -47,16 +59,26 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
       start = new Date(now.getFullYear(), now.getMonth() + offset, 1)
       end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 1)
     } else {
-      const info = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
-      const first = info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay ?? 1
+      let first = 1
+      try {
+        const info = new Intl.Locale(normalizedLocale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
+        first = info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay ?? 1
+      } catch {
+        first = 1
+      }
       const offset = -((now.getDay() - first + 7) % 7) - (period[1].toLowerCase() === 'last' ? 7 : 0)
       start = day(offset); end = day(offset + 7)
     }
     consume({ start: period.index, end: period.index + period[0].length }, start, end)
   } else {
-    const fields = new Intl.DateTimeFormat(locale).formatToParts(new Date(2001, 10, 22)).map(p => p.type)
+    let fields: string[] = []
+    try {
+      fields = new Intl.DateTimeFormat(normalizedLocale).formatToParts(new Date(2001, 10, 22)).map(p => p.type)
+    } catch {
+      fields = ['month', 'literal', 'day', 'literal', 'year']
+    }
     const dayFirst = fields.indexOf('day') < fields.indexOf('month')
-    const lang = language.toLowerCase()
+    const lang = normalizedLanguage.toLowerCase()
     let parser = parsers[lang] ?? parsers[lang.split('-')[0]] ?? en
     if (parser === en && dayFirst) parser = GB
     const midnight = (c: ParsedComponents) => new Date(c.get('year')!, c.get('month')! - 1, c.get('day')!)

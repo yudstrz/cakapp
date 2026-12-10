@@ -93,6 +93,8 @@ type Opts = {
    * Radeon RX 9070 XT) load whisper and answer every request with nothing; then it runs on the processor instead.
    */
   checkGpu?: (url: string) => Promise<boolean>
+  /** optional hook run before spawning whisper-server (e.g. wait for notes model unload on 16/24 GB Macs) */
+  beforeStart?: () => Promise<void>
 }
 
 /** a meeting relaunches a dead or hung server at most this often, waiting longer each time */
@@ -135,6 +137,7 @@ export function createWhisperServer(o: Opts) {
     if (!existsSync(binary)) {
       throw new Error(`whisper-server executable not found at ${binary}`)
     }
+    if (o.beforeStart) { try { await o.beforeStart() } catch (e) { console.error('beforeStart hook failed', e) } }
     if (o.pidFile) { mkdirSync(dirname(o.pidFile), { recursive: true }); killStale(o.pidFile, o.lookup) }
     const port = await freePort()
     // beam 5, as in the model eval

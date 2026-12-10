@@ -138,4 +138,9 @@ describe('light typo tolerance', () => {
     expect(oneEdit('stendap', 'standup')).toBe(false)
     expect(oneEdit('stnadup', 'standup')).toBe(false)
   })
+  it('handles mixed Mac regional locales gracefully without throwing', () => {
+    const res = parseSearchQuery('standup last week', { locale: 'en_ID@calendar=gregorian', language: 'id_US' })
+    expect(res.words).toEqual(['standup'])
+    expect(res.date).toBeDefined()
+  })
 })

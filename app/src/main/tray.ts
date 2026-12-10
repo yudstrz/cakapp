@@ -108,7 +108,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   const refresh = () => {
     const m = activeMeeting()
     const paused = !!m && recordingPaused(m.id)
-    if (tray && m && !paused) clock ??= setInterval(updateLook, 1000).unref()
+    if (tray && m && !paused && os !== 'linux') clock ??= setInterval(updateLook, 1000).unref()
     else { clearInterval(clock); clock = undefined }
     const at = now()
     if (m?.id !== fallingBehindId) fallingBehindId = undefined

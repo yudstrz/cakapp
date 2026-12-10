@@ -54,6 +54,13 @@ export const isVerified = (dir: string, fileName: string, sha256?: string) => {
   return sha256 === undefined || readFileSync(marker(dir, fileName), 'utf8') === sha256
 }
 
+/** True when a non-empty model file was placed manually (without a Cakapp .ok marker or unfinished .part file). */
+export const isManuallyPlaced = (dir: string, fileName: string) => {
+  const path = join(dir, fileName)
+  if (!existsSync(path) || existsSync(marker(dir, fileName)) || existsSync(path + '.part')) return false
+  try { return statSync(path).size > 0 } catch { return false }
+}
+
 export const STALL_MS = 45_000
 export const STALL_TRIES = 5
 

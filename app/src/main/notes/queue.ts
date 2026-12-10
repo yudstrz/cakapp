@@ -50,7 +50,7 @@ export function createQueue(o: {
   /** the most audio waiting for transcription on any track, in ms (bigger Macs) */
   backlogMs?: () => number
   /** nothing to do for IDLE_UNLOAD_MS with nothing recording, or a recording started on a small Mac: the model can go */
-  onIdle?: () => void
+  onIdle?: () => Promise<void> | void
   idleMs?: number
   /** a notes model is on the Mac (first run: not until its download lands); nothing runs before */
   modelReady?: () => boolean
@@ -67,6 +67,13 @@ export function createQueue(o: {
   let saidWait = false
   /** deleted meetings: their jobs are dropped, now and later */
   const gone = new Set<string>()
+  let unloading: Promise<void> = Promise.resolve()
+  const triggerUnload = () => {
+    if (!o.onIdle) return unloading
+    const p = Promise.resolve(o.onIdle()).catch(() => {})
+    unloading = p
+    return p
+  }
 
   const backlog = () => o.backlogMs?.() ?? 0
   const allowed = (kind: JobKind) => {
@@ -93,7 +100,7 @@ export function createQueue(o: {
   // while a meeting records the model stays (a bigger Mac reads ahead with it); stopping arms this again
   const armIdle = () => {
     if (!o.onIdle || idleTimer || o.recording()) return
-    idleTimer = setTimeout(() => { idleTimer = undefined; if (!running && !waiting.length && !o.recording()) o.onIdle?.() }, o.idleMs ?? IDLE_UNLOAD_MS)
+    idleTimer = setTimeout(() => { idleTimer = undefined; if (!running && !waiting.length && !o.recording()) void triggerUnload() }, o.idleMs ?? IDLE_UNLOAD_MS)
   }
   const disarmIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = undefined } }
 
@@ -169,10 +176,12 @@ export function createQueue(o: {
         // a read ahead waiting would be stale by the time the meeting ends
         for (const e of waiting.filter((x) => x.kind === 'readahead')) { waiting.splice(waiting.indexOf(e), 1); e.resolve() }
         running?.abort.abort()
-        o.onIdle?.()
+        void triggerUnload()
       }
       pump()
     },
+    /** Resolves once any in-flight model unload (triggered for a small Mac recording) has finished. */
+    awaitUnload: () => unloading,
     /** the meeting was deleted: its waiting jobs are dropped, its running one stopped, and any added later never run */
     cancel(meetingId: string) {
       gone.add(meetingId)

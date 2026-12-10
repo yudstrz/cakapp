@@ -166,8 +166,20 @@ export class UtilityEngine implements Engine {
     const { id, done } = this.call<string>({ type: 'chat', messages: req.messages, thoughtBudget: req.thoughtBudget ?? 0, ...(req.maxTokens ? { maxTokens: req.maxTokens } : {}), ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) }, onToken)
     // the first word: reading the prompt in comes before it
     this.watch(id, 'the first word', this.limits.firstTokenMs, this.limits.cpuFirstTokenMs)
-    signal?.addEventListener('abort', () => { this.call({ type: 'abort', targetId: id }).done.catch(() => {}) }, { once: true })
-    return done
+    if (!signal) return done
+    return new Promise<string>((resolve, reject) => {
+      const onAbort = () => {
+        const p = this.pending.get(id)
+        if (p) { clearTimeout(p.timer); p.onToken = undefined; this.pending.delete(id) }
+        this.call({ type: 'abort', targetId: id }).done.catch(() => {})
+        reject(new Error('Stopped'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      done.then(
+        (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
+        (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+      )
+    })
   }
   preload(messages: EngineMessage[], signal?: AbortSignal) {
     if (signal?.aborted) return Promise.resolve(0)
@@ -178,5 +190,8 @@ export class UtilityEngine implements Engine {
   embed(modelPath: string, texts: string[]) { return this.call<number[][]>({ type: 'embed', modelPath, texts }).done }
   async unloadEmbed() { if (this.proc) await this.call({ type: 'unload-embed' }).done }
   onExit(cb: () => void) { this.exitListeners.push(cb) }
-  dispose() { this.disposed = true; this.proc?.kill() }
+  dispose() {
+    this.disposed = true
+    this.drop(() => new Error('Engine disposed'))
+  }
 }

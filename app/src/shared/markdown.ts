@@ -10,6 +10,13 @@ type Opts = { streaming?: boolean; inlineCode?: boolean }
 
 const HEADING = /^(#{1,3})\s+(.*)$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
+const TABLE_SEP = /^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?$/
+
+const splitTableRow = (line: string): string[] => {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return trimmed.split('|').map((cell) => cell.trim())
+}
+const isTableLine = (line: string): boolean => line.includes('|') && splitTableRow(line).length >= 2
 
 // ---------- inline ----------
 
@@ -136,10 +143,35 @@ export function mdToDoc(md: string, o: Opts = {}): PMNode {
   const content: PMNode[] = []
   // open lists, outermost first: the indent their items start at, and the list node
   let stack: Array<{ indent: number; list: PMNode }> = []
-  for (const raw of md.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n')
+  for (let idx = 0; idx < lines.length; idx++) {
+    const raw = lines[idx]
     const line = raw.replace(/\s+$/, '')
     // a blank line is an empty paragraph: what the person typed comes back as it was
     if (!line.trim()) { stack = []; content.push({ type: 'paragraph' }); continue }
+    // GFM pipe table: header row + separator row (| --- | --- |) + body rows
+    if (idx + 1 < lines.length && isTableLine(line) && TABLE_SEP.test(lines[idx + 1].trim())) {
+      stack = []
+      const headerCells = splitTableRow(line)
+      const sepCells = splitTableRow(lines[idx + 1].trim())
+      const cols = Math.max(headerCells.length, sepCells.length)
+      const makeRow = (cells: string[], cellType: 'tableHeader' | 'tableCell'): PMNode => ({
+        type: 'tableRow',
+        content: Array.from({ length: cols }, (_, c) => ({
+          type: cellType,
+          content: [para(cells[c] ?? '', o)],
+        })),
+      })
+      const rows: PMNode[] = [makeRow(headerCells, 'tableHeader')]
+      idx += 2
+      while (idx < lines.length && isTableLine(lines[idx].trim()) && !TABLE_SEP.test(lines[idx].trim())) {
+        rows.push(makeRow(splitTableRow(lines[idx]), 'tableCell'))
+        idx++
+      }
+      idx--
+      content.push({ type: 'table', content: rows })
+      continue
+    }
     const item = ITEM.exec(line)
     if (item) {
       const indent = item[1].replace(/\t/g, '  ').length
@@ -237,11 +269,25 @@ function listMd(list: PMNode, indent: string, lines: string[]) {
   }
 }
 
+function tableMd(table: PMNode, lines: string[]) {
+  const rows = table.content ?? []
+  if (!rows.length) return
+  const cellText = (cell: PMNode) =>
+    (cell.content ?? []).map((p) => inlineMd(p.content)).join(' ').replace(/\|/g, '\\|').trim()
+  const grid = rows.map((r) => (r.content ?? []).map(cellText))
+  const cols = Math.max(...grid.map((r) => r.length), 1)
+  const fmt = (cells: string[]) => `| ${Array.from({ length: cols }, (_, i) => cells[i] ?? '').join(' | ')} |`
+  lines.push(fmt(grid[0]))
+  lines.push(`| ${Array.from({ length: cols }, () => '---').join(' | ')} |`)
+  for (const r of grid.slice(1)) lines.push(fmt(r))
+}
+
 export function docToMd(doc: PMNode): string {
   const lines: string[] = []
   for (const b of doc.content ?? []) {
     if (b.type === 'heading') lines.push(`${'#'.repeat(Number(b.attrs?.level ?? 2))} ${inlineMd(b.content)}`)
     else if (b.type === 'bulletList' || b.type === 'orderedList') listMd(b, '', lines)
+    else if (b.type === 'table') tableMd(b, lines)
     else if (b.type === 'paragraph') lines.push(escapeStart(inlineMd(b.content)))
   }
   return lines.join('\n')

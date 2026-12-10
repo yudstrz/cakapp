@@ -215,9 +215,17 @@ export function startCapture(meetingDir: string, o?: CaptureOpts): Capture {
   return new Capture(child, { startMs: o?.startMs })
 }
 
+/** True if the meeting folder still contains unjoined part files. */
+export function hasAudioParts(meetingDir: string): boolean {
+  try {
+    return readdirSync(meetingDir).some((f) => /^part\.\d+\.json$/.test(f))
+  } catch { return false }
+}
+
 /** Stitches the parts of a crashed-and-restarted recording into one me.m4a and one them.m4a on meeting time */
 export function joinParts(meetingDir: string): Promise<void> {
   if (isFake()) { joinFakeParts(meetingDir); return Promise.resolve() }
+  if (!hasAudioParts(meetingDir)) return Promise.resolve()
   return new Promise((resolve, reject) => {
     const child = spawn(audioHelperPath(), ['join', '--dir', meetingDir], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     child.stderr.on('data', (d: Buffer) => console.error('cakapp-audio join:', d.toString().trim()))
@@ -304,7 +312,7 @@ function finish(): Promise<void> {
   if (!s) return Promise.resolve()
   inFlight.add(s.settled)
   void (async () => {
-    try { await c?.stop(); if (s.parts > 0) await s.join(s.dir) } catch (e) { console.error('finishing the recording failed', e) }
+    try { await c?.stop(); if (s.parts > 0 || hasAudioParts(s.dir)) await s.join(s.dir) } catch (e) { console.error('finishing the recording failed', e) }
   })().finally(s.settle)
   return s.settled
 }

@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { join } from 'node:path'
-import { includesRecordingCredit, loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
+import { dictationConfigSetting, includesRecordingCredit, loadSettings, localeOf, preMeetingReminderOn, recordingReminderOn, speakerDiarizationOn, spokenSetting, stopsWhenCallEnds, summaryLanguageSetting, summaryTimingSetting, transcriptionTimingSetting, updateSettings, visibilityOf } from './settings'
+import { normalizeDictationLanguage, normalizeDictationPasteMode, normalizeDictationShortcut, normalizeDictationTriggerMode, normalizeDictationVoiceMode } from '../shared/dictation'
 import { systemLocale } from './locale'
 import { PERMISSION_KINDS, type PermissionKind, type Permissions } from './permissions'
 import { firstRunPlan, missing, nudge } from '../shared/onboarding'
@@ -37,7 +38,8 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   pickFolder?: (current: string) => Promise<string | null>
   openFolder?: (dir: string) => Promise<void> | void
   onMarkdownBackup?: (dir: string | undefined) => void
-  syncMarkdownBackup?: () => Promise<void> }) {
+  syncMarkdownBackup?: () => Promise<void>
+  onDictationChanged?: () => void }) {
   const kinds = d.kinds ?? PERMISSION_KINDS
   const os = d.os ?? process.platform
   let plan: Promise<OnboardingPlan> | undefined
@@ -68,7 +70,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     const visible = visibilityOf(s, os)
     const customModelsDir = s.modelsDir?.trim() || undefined
     const markdownBackupDir = s.markdownBackupDir?.trim() || undefined
-    return { theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), accountProfile: s.accountProfile, stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, cloudAudioUpload: s.cloudAudioUpload === true, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s), modelsDir: customModelsDir ?? defaultModels, ...(customModelsDir ? { customModelsDir } : {}), ...(markdownBackupDir ? { markdownBackupDir } : {}), markdownBackupAudio: s.markdownBackupAudio === true, improvedAsk: s.improvedAsk === true }
+    return { theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), accountProfile: s.accountProfile, stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), preMeetingReminder: preMeetingReminderOn(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, cloudAudioUpload: s.cloudAudioUpload === true, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s), transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), modelsDir: customModelsDir ?? defaultModels, ...(customModelsDir ? { customModelsDir } : {}), ...(markdownBackupDir ? { markdownBackupDir } : {}), markdownBackupAudio: s.markdownBackupAudio === true, improvedAsk: s.improvedAsk !== false, speakerDiarization: speakerDiarizationOn(s), dictation: dictationConfigSetting(s, os) }
   }
   ipcMain.handle('settings:get', read)
   ipcMain.handle('settings:pick-models-dir', async () => {
@@ -107,6 +109,43 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   ipcMain.handle('settings:improved-ask', (_e, on: unknown) => {
     if (typeof on === 'boolean') updateSettings(d.file, { improvedAsk: on || undefined })
   })
+  ipcMain.handle('settings:speaker-diarization', (_e, on: unknown) => {
+    if (typeof on === 'boolean') updateSettings(d.file, { speakerDiarization: on ? undefined : false })
+  })
+  ipcMain.handle('settings:dictation-enabled', (_e, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    updateSettings(d.file, { dictationEnabled: on || undefined })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-shortcut', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationShortcut: normalizeDictationShortcut(v, os) })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-trigger-mode', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationTriggerMode: normalizeDictationTriggerMode(v) })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-language', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationLanguage: normalizeDictationLanguage(v) })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-voice', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationVoice: normalizeDictationVoiceMode(v) })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-mic', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationMic: typeof v === 'string' && v.trim() ? v.trim() : undefined })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-paste-mode', (_e, v: unknown) => {
+    updateSettings(d.file, { dictationPasteMode: normalizeDictationPasteMode(v) })
+    d.onDictationChanged?.()
+  })
+  ipcMain.handle('settings:dictation-sound', (_e, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    updateSettings(d.file, { dictationSound: on ? undefined : false })
+    d.onDictationChanged?.()
+  })
   // what the person is called in meetings (who "You" is when naming voices); blank: the Mac's full name again
   ipcMain.handle('settings:name', (_e, v: unknown) => {
     if (typeof v !== 'string') return
@@ -142,6 +181,10 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     if (typeof on !== 'boolean') return
     updateSettings(d.file, { recordingReminder: on ? undefined : false })
   })
+  ipcMain.handle('settings:pre-meeting-reminder', (_e, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    updateSettings(d.file, { preMeetingReminder: on ? undefined : false })
+  })
   ipcMain.handle('settings:recording-credit', (_e, on: unknown) => {
     if (typeof on === 'boolean') updateSettings(d.file, { includeRecordingCredit: on ? undefined : false })
   })
@@ -170,6 +213,12 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     return true
   }
   ipcMain.handle('settings:spoken', (_e, v: unknown) => { setSpoken(v) })
+  ipcMain.handle('settings:transcription-timing', (_e, v: unknown) => {
+    if (v === 'during' || v === 'after' || v === 'manual') updateSettings(d.file, { transcriptionTiming: v === 'during' ? undefined : v })
+  })
+  ipcMain.handle('settings:summary-timing', (_e, v: unknown) => {
+    if (v === 'after' || v === 'manual') updateSettings(d.file, { summaryTiming: v === 'after' ? undefined : v })
+  })
   ipcMain.handle('settings:menu-bar', (_e, on: unknown) => {
     if (os === 'darwin' || typeof on !== 'boolean') return
     updateSettings(d.file, { showInMenuBar: on ? undefined : false })
@@ -188,7 +237,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     d.recordingPillChanged?.(visible)
   }
   ipcMain.handle('settings:recording-pill', (_e, on: unknown) => {
-    if (os === 'darwin' && typeof on === 'boolean') setRecordingPill(on)
+    if (typeof on === 'boolean') setRecordingPill(on)
   })
   ipcMain.handle('settings:visibility', (_e, choice: unknown) => {
     if (os !== 'darwin' || (choice !== 'both' && choice !== 'menu-bar' && choice !== 'dock')) return

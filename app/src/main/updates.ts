@@ -112,7 +112,9 @@ export async function hookUpdates(d: { file: string; available: boolean; recordi
     setImmediate(() => app.quit())
     return { ok: true }
   })
-  const check = () => { if (!d.fake && updater && autoUpdateOn(loadSettings(d.file)) && state !== 'ready') updater.checkForUpdates().catch(() => {}) }
+  let notifiedVersion: string | undefined
+  let pendingReadyVersion: string | undefined
+  const check = () => { if (!d.fake && updater && autoUpdateOn(loadSettings(d.file)) && state !== 'downloading') updater.checkForUpdates().catch(() => {}) }
   if (d.fake) { set('ready', d.fake.version); return }
   if (!d.available) return
 
@@ -121,16 +123,38 @@ export async function hookUpdates(d: { file: string; available: boolean; recordi
   updater.autoDownload = true
   updater.autoInstallOnAppQuit = autoUpdateOn(loadSettings(d.file))
   updater.logger = null
-  updater.on('checking-for-update', () => set('checking'))
-  updater.on('update-not-available', () => set('latest'))
-  updater.on('update-available', (info) => set('downloading', info.version))
+  updater.on('checking-for-update', () => {
+    if (state === 'ready' && next) pendingReadyVersion = next
+    set('checking')
+  })
+  updater.on('update-not-available', () => {
+    if (pendingReadyVersion) {
+      const readyVer = pendingReadyVersion
+      pendingReadyVersion = undefined
+      set('ready', readyVer)
+      return
+    }
+    set('latest')
+  })
+  updater.on('update-available', (info) => {
+    pendingReadyVersion = undefined
+    set('downloading', info.version)
+  })
   updater.on('update-downloaded', (info) => {
+    pendingReadyVersion = undefined
     set('ready', info.version)
-    if (!Notification.isSupported()) return
+    if (!Notification.isSupported() || notifiedVersion === info.version) return
+    notifiedVersion = info.version
     new Notification({ title: t('Cakapp {version} is ready', { version: info.version }), body: t('It installs the next time you quit Cakapp.') }).show()
   })
   updater.on('error', (err) => {
     console.warn('checking for a new version failed', err.message)
+    if (pendingReadyVersion) {
+      const readyVer = pendingReadyVersion
+      pendingReadyVersion = undefined
+      set('ready', readyVer)
+      return
+    }
     set('error')
   })
   setTimeout(check, 30_000)

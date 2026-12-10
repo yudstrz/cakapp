@@ -99,6 +99,9 @@ mac:
     NSCalendarsFullAccessUsageDescription: Cakapp reads your calendar to name your notes after the meeting and to know who is in it. Nothing leaves your Mac.
     NSCalendarsUsageDescription: Cakapp reads your calendar to name your notes after the meeting and to know who is in it. Nothing leaves your Mac.
     NSAppleEventsUsageDescription: Cakapp checks the browser tab's name to tell when you're in a call, and pauses your music while it records.
+    NSLocalNetworkUsageDescription: Cakapp uses your local network to connect with Cakapp on your iPhone and transfer recordings.
+    NSBonjourServices:
+      - _cakapp._tcp
     # Electron's own defaults ("This app needs access to..."): Cakapp never asks for these, so plain words instead
     NSCameraUsageDescription: Cakapp doesn't use the camera.
     NSBluetoothAlwaysUsageDescription: Cakapp doesn't use Bluetooth.

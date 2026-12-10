@@ -19,7 +19,7 @@ export const libraryHead = [
   '- Answer in the language the question is written in.',
   '- Use only what is in your notes and transcripts below. Never make anything up.',
   '- Asked how something went or what someone thought, give your judgement from what was said: the tone, the outcome, what was agreed, any concerns, the next steps. Cite what it rests on.',
-  '- Say your notes don\'t hold the answer (in a sentence, with no numbers) only when nothing in them is about the question.',
+  '- Say your notes don\'t hold the answer (with no numbers) only when nothing in them is about the question, and briefly state what you checked (such as the meetings, notes, transcripts, or search terms searched).',
   '- After each fact, put the number of the note excerpt it came from in square brackets, like [2]. Use only the numbers given.',
   '- Be brief and direct: a sentence or two, or short "- " bullets for a list. **Bold** only the key facts. No headings, no introduction, no closing line.',
   peopleRule.replace('the person these notes are for', 'the person asking'),
@@ -58,9 +58,12 @@ const uncited = (answer: string) => answer.replace(CITE, '').replace(/ +([.,;:!?
 
 export type History = Array<{ question: string; answer: string }>
 
-export function libraryPrompt(i: { items: Item[]; question: string; history: History; now: number; spelling: string; ownerName?: string }): string {
+export function libraryPrompt(i: { items: Item[]; question: string; history: History; now: number; spelling: string; ownerName?: string; searched?: { meetingsChecked: number; terms: string[] } }): string {
+  const emptyNote = i.searched
+    ? `No meetings matched this question after searching ${i.searched.meetingsChecked} ${i.searched.meetingsChecked === 1 ? 'meeting' : 'meetings'}${i.searched.terms.length ? ` for: ${i.searched.terms.join(', ')}` : ''}.`
+    : 'No meetings matched this question.'
   return [
-    libraryHead + (i.items.length ? sourcesText(i.items) : 'No meetings matched this question.'),
+    libraryHead + (i.items.length ? sourcesText(i.items) : emptyNote),
     '</notes>',
     '',
     `Today is ${day(i.now)}.`,

@@ -10,6 +10,7 @@ import { createPipeline, type Pipeline } from './pipeline'
 import { echoConfidence } from './echo'
 import { appleSpeechAvailable, installSpeechLocale, readSpeechLocales, speechDisagrees, speechFits, wantedSpeechLocale, type SpeechHost, type SpeechLocales } from './appleSpeech'
 import { whisperLanguage, type Spoken } from '../../shared/spoken'
+import type { TranscriptionTiming } from '../../shared/types'
 import { createWhisperServer, recoverer, vadModelPath, whisperServerPath, type WhisperServer } from './server'
 import { clipStart, hearsClip } from './speedCheck'
 import { createTranscriber, wavBytes, type Line, type Transcribe } from './transcribe'
@@ -34,7 +35,9 @@ type Session = { complete?: () => boolean; pipeline: Pipeline | null; priorLines
   /** Apple's speech listens in this locale for the meeting (null: whisper only); off once whisper hears another language */
   speech?: string | null
   /** Live input only: saved-file transcription must never influence call detection. */
-  live?: { quietSince: number; frames: Partial<Record<Track, number>> } }
+  live?: { quietSince: number; frames: Partial<Record<Track, number>> }
+  /** Live ASR intentionally deferred until after the call (timing = 'after' or 'manual'). */
+  deferred?: boolean }
 
 /**
  * The saved transcript comes from whisper; Apple's words are the live view. Languages listed here are the ones where Apple's
@@ -137,12 +140,12 @@ let gpuOffListener: (() => void) | undefined
 export function onWhisperGpuOff(cb: () => void) { gpuOffListener = cb }
 
 /** One whisper-server while meetings need it: started (warmed up) when one starts, let go a while after the last */
-function serverFor(model: string, pidFile: string | undefined, make?: (model: string, pidFile?: string) => WhisperServer): WhisperServer {
+function serverFor(model: string, pidFile: string | undefined, make?: (model: string, pidFile?: string) => WhisperServer, beforeStart?: () => Promise<void>): WhisperServer {
   clearTimeout(idleTimer)
   const key = `${model}|${pidFile}`
   if (!server || serverKey !== key) {
     void server?.stop()
-    server = make ? make(model, pidFile) : createWhisperServer({ binary: whisperServerPath(), model, pidFile, vadModel: vadModelPath(), gpuFallback: process.platform !== 'darwin', onGpuOff: () => gpuOffListener?.(), checkGpu: async (url) => { const clip = clipStart(); return !clip || hearsClip(url, clip) } })
+    server = make ? make(model, pidFile) : createWhisperServer({ binary: whisperServerPath(), model, pidFile, vadModel: vadModelPath(), gpuFallback: process.platform !== 'darwin', onGpuOff: () => gpuOffListener?.(), checkGpu: async (url) => { const clip = clipStart(); return !clip || hearsClip(url, clip) }, beforeStart })
     serverKey = key
   }
   return server
@@ -196,6 +199,10 @@ export function hookTranscription(p: {
   queued?: (meetingId: string) => void
   /** computer too slow for live ASR: skip live pipeline and queue post-meeting transcription from saved audio */
   deferLive?: () => boolean
+  /** when transcription runs: during call (default), after call, or only when asked */
+  timing?: () => TranscriptionTiming
+  /** runs before whisper-server spawns (e.g. wait for notes model unload on 16/24 GB Macs) */
+  beforeStart?: () => Promise<void>
 }): () => void {
   idleMs = p.serverIdleMs ?? SERVER_IDLE_MS
   queuedListener = p.queued
@@ -205,6 +212,8 @@ export function hookTranscription(p: {
     speechDeps = { ui: sp.ui, last: sp.last, install: sp.install ?? ((l) => installSpeechLocale(sp.binary, l)) }
     void (sp.locales ?? (() => readSpeechLocales(sp.binary)))().then((l) => { speechLocales = l; if (l.available) console.log(`speech: Apple's on-device speech can listen in ${l.installed.length} of ${l.supported.length} locales`) })
   } else { speechDeps = undefined; speechLocales = { available: false, supported: [], installed: [] } }
+  let currentTiming: () => TranscriptionTiming = () => 'during'
+  currentTiming = p.timing ?? (() => 'during')
   /** later: the saved recording of a meeting that was waiting for the speech model (transcribeRecorded) */
   const open = (id: string, later = false, options?: RecordedOptions): Session => {
     const have = sessions.get(id)
@@ -225,7 +234,8 @@ export function hookTranscription(p: {
       if (locked && s.speech && speechDisagrees(s.speech, lang)) speechOff(s, `whisper heard ${lang}, not ${s.speech}`)
     }
     const promptOf = () => { const m = p.store.meeting?.(id); return m ? whisperPrompt(meetingWords(m)) : '' }
-    const defer = !later && !!p.deferLive?.()
+    const timing = currentTiming()
+    const defer = !later && (timing !== 'during' || !!p.deferLive?.())
     if (defer) transcribe = undefined
     else if (p.transcriber) { const f = p.transcriber; transcribe = async (c, o) => f(c, (l, n, locked) => hear(l, n, locked), o) }
     // fake mode's stand-in is loaded only in fake mode, so it stays out of what real runs load
@@ -235,7 +245,7 @@ export function hookTranscription(p: {
       const localTranscribe =
         model && (p.server || existsSync(whisperServerPath()))
           ? (() => {
-              const srv = serverFor(model, p.pidFile, p.server)
+              const srv = serverFor(model, p.pidFile, p.server, p.beforeStart)
               srv.resetBudget()
               srv.url().catch((e) => console.error('whisper-server did not start', e))
               return createTranscriber({
@@ -335,7 +345,7 @@ export function hookTranscription(p: {
     }
     const s: Session = {
       complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !s.failed && !options?.signal?.aborted && !(s.pipeline?.stats().dropped.length),
-      replacement: !!options?.save, liveEngine: !later && (!!transcribe || defer), store: p.store, refresh: p.refresh, speech: speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
+      replacement: !!options?.save, liveEngine: !later && (!!transcribe || defer), deferred: defer, store: p.store, refresh: p.refresh, speech: speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
       pipeline: transcribe ? createPipeline({ meetingId: id, transcribe, save: (segs) => {
         try { if(options?.save) options.save(segs); else p.store.addSegments(segs) } catch (e) { saveFailed = true; throw e }
         if (segs.some(s => s.hidden)) p.refresh?.(id)
@@ -404,7 +414,7 @@ export function hookTranscription(p: {
   })
   const offStop = (p.onStop ?? onMeetingStop)((m) => {
     const s = sessions.get(m.id)
-    if (s) finishSession(m.id, s, () => recordingFinished(m.id), p.store)
+    if (s) finishSession(m.id, s, () => recordingFinished(m.id), p.store, currentTiming())
   })
   return () => {
     for (const off of [offStart, offCapture, offStop]) if (typeof off === 'function') off()
@@ -433,13 +443,13 @@ function sweepEcho(id: string, s: Session) {
 }
 
 /** After the recorder is done (no more audio coming), the pipeline finishes what it has, then echoes are swept */
-function finishSession(id: string, s: Session, audioDone: () => Promise<void> = () => Promise.resolve(), store?: SessionStore): Promise<void> {
+function finishSession(id: string, s: Session, audioDone: () => Promise<void> = () => Promise.resolve(), store?: SessionStore, timing: TranscriptionTiming = 'during'): Promise<void> {
   s.store ??= store
   let queued = false
   s.done ??= audioDone().then(() => s.pipeline?.finish()).then(() => {
     if (!s.replacement) sweepEcho(id, s)
     if (!s.replacement && s.complete?.()) s.store?.updateMeeting(id, { transcriptionPending: false })
-    // whisper-server went down or chunks were dropped on a slow computer (#127, #156): trim from the earliest gap and finish from saved audio
+    // whisper-server went down or chunks were dropped on a slow computer (#127, #156), or live ASR was deferred: finish from saved audio
     else if (s.liveEngine) {
       const dropped = s.pipeline?.stats().dropped ?? []
       if (!s.replacement && dropped.length && s.store?.segments && s.store?.deleteSegments) {
@@ -447,8 +457,12 @@ function finishSession(id: string, s: Session, audioDone: () => Promise<void> = 
         const tailIds = s.store.segments(id, { hidden: true }).filter(x => !s.priorLines.has(x.id) && x.endMs > earliest).map(x => x.id)
         if (tailIds.length) s.store.deleteSegments(tailIds)
       }
-      s.store?.updateMeeting(id, { transcriptionState: 'queued' }); queued = true
-      console.warn('ASR the transcript is incomplete: the rest is transcribed from the saved recording')
+      if (s.deferred && timing === 'manual') {
+        s.store?.updateMeeting(id, { transcriptionState: 'stopped' })
+      } else {
+        s.store?.updateMeeting(id, { transcriptionState: 'queued' }); queued = true
+        if (!s.deferred) console.warn('ASR the transcript is incomplete: the rest is transcribed from the saved recording')
+      }
     }
   }).catch((e) => { s.failed = true; console.error('finishing the transcript failed', e) }).finally(() => {
     // the meeting's main language is kept with it, for notes written later (after a restart too)
@@ -498,3 +512,84 @@ export async function releaseIdleSpeech(): Promise<void> {
 }
 
 export function stopTranscriptionServer() { clearTimeout(idleTimer); server?.kill(); server = undefined; serverKey = undefined }
+
+/**
+ * Transcribes a single short microphone audio clip for Dictation:
+ * - Uses the shared local whisper-server when a local ASR model is present (and voice !== 'cloud'),
+ *   invoking `onModelLoading(true/false)` while the server warms up so the UI can show a spinner.
+ * - Falls back to Cloud STT (or runs Cloud STT directly when chosen or when no local model exists yet).
+ */
+export async function transcribeSingleSpeechClip(o: {
+  samples: Float32Array
+  asrModelPath?: string
+  pidFile?: string
+  voice?: 'auto' | 'local' | 'cloud'
+  language?: string
+  prompt?: string
+  signal?: AbortSignal
+  onModelLoading?: (loading: boolean) => void
+  onWarning?: (msg: string) => void
+}): Promise<string> {
+  if (!o.samples.length) return ''
+  // Compute rough speech energy duration (> 0.004 amplitude) so ultra-short clicks don't trigger Whisper hallucinations.
+  let activeSamples = 0
+  for (let i = 0; i < o.samples.length; i++) {
+    if (Math.abs(o.samples[i]) > 0.004) activeSamples++
+  }
+  const clearMs = Math.round((activeSamples / 16))
+  if (clearMs < 150) return ''
+
+  const chunk: Chunk = {
+    track: 'me',
+    startMs: 0,
+    samples: o.samples,
+    clearMs,
+  }
+  const prompt = o.prompt ?? ''
+  const useLocalFirst = !!o.asrModelPath && existsSync(o.asrModelPath) && o.voice !== 'cloud'
+
+  const runCloud = async (): Promise<string> => {
+    const res = await callVercelAiTranscribe({
+      wavBuffer: wavBytes(o.samples),
+      language: o.language ?? 'auto',
+      prompt,
+      signal: o.signal,
+    })
+    const cleaned = withoutPromptLabel(res.text.replace(/\s+/g, ' ').trim(), prompt)
+    return isPromptEcho(cleaned, prompt) ? '' : cleaned
+  }
+
+  if (useLocalFirst && o.asrModelPath) {
+    try {
+      const srv = serverFor(o.asrModelPath, o.pidFile)
+      o.onModelLoading?.(true)
+      try {
+        await srv.url()
+      } finally {
+        o.onModelLoading?.(false)
+      }
+      const read = createTranscriber({
+        url: () => srv.url(),
+        recover: recoverer(srv),
+        language: () => o.language,
+        prompt: () => prompt,
+        signal: o.signal,
+      })
+      const lines = await read(chunk)
+      armServerIdle()
+      return lines.map((l) => l.text.trim()).filter(Boolean).join(' ')
+    } catch (err) {
+      o.onModelLoading?.(false)
+      if (o.signal?.aborted) return ''
+      if (o.voice === 'local') throw err
+      o.onWarning?.('Whisper lokal gagal, beralih sementara ke Cloud AI.')
+      return runCloud()
+    }
+  }
+
+  if (o.voice === 'local' && !o.asrModelPath) {
+    throw new Error('Model suara lokal belum diunduh. Unduh di Settings → Dictation atau pilih mode Auto/Cloud.')
+  }
+
+  return runCloud()
+}

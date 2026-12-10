@@ -42,3 +42,48 @@ export function groupPeople<Row extends { p: Person }>(rows: Row[]) {
 export function initials(name: string): string {
   return name.trim().split(/\s+/).filter(Boolean).filter((_, i, a) => i === 0 || i === a.length - 1).map(s => Array.from(s)[0]).join('').toLocaleUpperCase()
 }
+
+const canonicalPersonName = (raw: string): string => {
+  const n = raw.normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase()
+  const comma = n.split(',').map((p) => p.trim()).filter(Boolean)
+  return comma.length === 2 ? `${comma[1]} ${comma[0]}` : n
+}
+
+const emailLocalTokens = (email: string | null | undefined): string[] => {
+  const addr = ownAddress(email)
+  if (!addr) return []
+  return addr.split('@')[0].split(/[._-]+/).map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 2)
+}
+
+/**
+ * Merges newly observed call participant names with existing calendar-invite attendees so that someone
+ * appearing by invite email (e.g. riley.okafor@acme.com or "Okafor, Riley") and by display name
+ * ("Riley Okafor") in the call appears only once while retaining their invite email.
+ */
+export function mergeCallAndInviteAttendees(existing: readonly Person[], callNames: readonly string[]): Person[] {
+  const merged = existing.map((a) => ({ ...a }))
+  for (const callName of callNames) {
+    const clean = callName.trim()
+    if (!clean) continue
+    const key = canonicalPersonName(clean)
+    const callTokens = key.split(/\s+/).filter((t) => t.length >= 2)
+
+    const matchIdx = merged.findIndex((a) => {
+      if (canonicalPersonName(a.name) === key) return true
+      const localTokens = emailLocalTokens(a.email ?? (a.name.includes('@') ? a.name : null))
+      if (!localTokens.length || !callTokens.length) return false
+      return callTokens.every((t) => localTokens.some((lt) => lt === t || (t.length >= 3 && lt.startsWith(t))))
+    })
+
+    if (matchIdx >= 0) {
+      const target = merged[matchIdx]
+      // Upgrade raw email / "Last, First" fallback to the cleaner live call display name.
+      if (target.name.includes('@') || target.name.includes(',')) {
+        merged[matchIdx] = { ...target, name: clean }
+      }
+    } else {
+      merged.push({ name: clean, email: null })
+    }
+  }
+  return merged
+}

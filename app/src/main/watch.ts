@@ -74,8 +74,20 @@ export class Watcher {
     if (this.busy) return
     this.busy = true
     try {
+      const start = this.d.now()
+      let reading: Reading
+      try {
+        reading = await this.d.read(start)
+      } catch {
+        // Slow/hung call helper (e.g. Zoom unresponsive): never drop or end an active recording on transient read errors.
+        if (this.rec) this.rec.lastMic = this.d.now()
+        return
+      }
       const now = this.d.now()
-      const reading = await this.d.read(now)
+      // If d.read() blocked longer than graceMs (Zoom slow to respond), do not count the stall as mic idle time.
+      if (this.rec && now - start >= (this.d.graceMs ?? 4_000)) {
+        this.rec.lastMic = now
+      }
       const rec = this.d.active()
       const s: Signals = { ...reading, recording: !!rec }
       if (rec) this.recording(rec, s, now)

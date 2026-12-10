@@ -886,8 +886,9 @@ export class Store {
     return (this.db.prepare('SELECT m.id FROM meetings m JOIN folder_meetings l ON l.meeting_id = m.id WHERE l.folder_id = ? AND m.trashed_at IS NULL ORDER BY m.started_at DESC, m.id DESC').all(folderId) as Row[]).map((r) => String(r.id))
   }
 
-  /** After a crash or quit mid-recording: those meetings are stopped, not still recording. */
+  /** After a crash or quit mid-recording: those meetings are stopped, not still recording, and interrupted transcripts resume. */
   markInterrupted(): number {
+    this.db.prepare("UPDATE meetings SET transcription_state = 'queued' WHERE state = 'recording' AND transcription_pending = 1 AND transcription_state IS NULL").run()
     return Number(this.db.prepare("UPDATE meetings SET state = 'stopped' WHERE state = 'recording'").run().changes)
   }
 

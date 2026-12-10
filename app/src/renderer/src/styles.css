@@ -196,7 +196,7 @@ html.widget, .widget-pill[data-illustration] { --pill:#232326;--pill-ink:#F7F7FA
 .widget-pill[data-illustration] { width:max-content;border-radius:10px;color:var(--pill-ink);direction:ltr; }
 .widget-pill[data-illustration] .widget-details { position:static;display:flex;align-items:center;gap:12px;height:40px;padding:0 12px; }
 .widget-pill[data-illustration] .widget-details>* { position:static; }
-.widget-time { white-space:nowrap;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums;line-height:15px;opacity:.8; }
+.widget-time { min-width:max-content;white-space:nowrap;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums;line-height:15px;opacity:.8; }
 .widget-preview { position:absolute;left:0;top:52px;display:flex;flex-direction:column;padding:0 4px 12px 12px;color:var(--pill-ink);font-size:14px;line-height:21px;transform-origin:50% 0;cursor:default; }
 /* closed: the transcript stays mounted but unpainted (hidden once the close has played, its live dots paused); the meter repaints only itself */
 .widget-preview[aria-hidden=true] { visibility:hidden;transition:visibility 0s linear var(--dur-base); }
@@ -369,6 +369,10 @@ html.widget, .widget-pill[data-illustration] { --pill:#232326;--pill-ink:#F7F7FA
   .summary-ink-layer { display: none; }
 }
 .chat-answer > * + * { margin-top: 0.45em; }
+.note-prose table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+.note-prose th, .note-prose td { border: 1px solid var(--line); padding: 6px 10px; text-align: start; vertical-align: top; }
+.note-prose th { font-weight: 600; background: color-mix(in srgb, var(--control) 60%, transparent); }
+.note-prose th p, .note-prose td p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .chat-in, .fw { animation:motion-fade var(--dur-micro) var(--ease-out); } .stream-caret::after, .stream-caret *::after, .streaming .note-prose::after, .streaming .note-prose *::after { animation: none; } }
 
 .line-in { animation: motion-fade var(--dur-base) var(--ease-out) backwards; }
@@ -906,13 +910,10 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .notes-download-readout>span { font-size:11px;color:var(--muted); }
 .notes-download-progress { height:3px;margin:9px 0 7px;border-radius:4px;background:var(--line);overflow:hidden; }
 .notes-download-progress>span { display:block;height:100%;border-radius:inherit;background:var(--muted); }
-.notes-download-footer { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap; }
-.notes-download-support { font-size:11px; }
+.notes-download-footer { display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:12px; }
+.notes-download-support { font-size:11px;color:var(--muted); }
 .notes-download-menu[data-failed=true] .notes-download-support { flex-basis:100%; }
-.notes-download-actions { font-size:12px;line-height:18px;display:flex;align-items:center;gap:12px; }
-/* Upgrading: the line and Skip share one row; a long translation wraps inside the line, never pushes Skip below */
-.notes-download-menu:not([data-failed=true]) .notes-download-footer { flex-wrap:nowrap; }
-.notes-download-menu:not([data-failed=true]) .notes-download-support { flex:1 1 auto;min-width:0; }
+.notes-download-actions { font-size:12px;line-height:18px;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap; }
 .notes-download-menu [role=alert] { margin-top:10px; }
 
 @keyframes motion-fade { from { opacity:0; } to { opacity:1; } }
@@ -1092,7 +1093,7 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 
 .ui-checkbox { position:relative;display:inline-grid;place-items:center;flex:none;width:16px;height:16px; }
 .ui-checkbox input { appearance:none;width:100%;height:100%;margin:0;border:1px solid var(--muted);border-radius:4px;background:transparent;cursor:inherit; }
-.ui-checkbox input:checked { background:var(--primary);border-color:var(--primary); }
+.ui-checkbox input:checked { background:#7C3AED;border-color:#7C3AED; }
 .ui-checkbox svg { position:absolute;pointer-events:none;visibility:hidden;color:#fff; }
 .ui-checkbox input:checked + svg { visibility:visible; }
 .ui-checkbox input:disabled { cursor:default; }

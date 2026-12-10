@@ -164,4 +164,9 @@ describe('idle meeting title', () => {
     expect(trayTitle(null, nextTrayEvent([declined], now), now)).toBe('')
     expect(trayTitle(null, nextTrayEvent([], now), now)).toBe('')
   })
+
+  it('formats meeting times even when macOS passes a mixed region/language locale tag', () => {
+    const formatted = formatTrayTime(now + 120 * min, true, 'en_ID@calendar=gregorian')
+    expect(formatted).toMatch(/\d/)
+  })
 })

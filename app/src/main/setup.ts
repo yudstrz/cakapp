@@ -1,9 +1,9 @@
 import { asrCandidates, pick, pickAsr, pickBySpeed, speedKey, type Catalog, type CatalogAsr, type Choice, type Hardware } from '@cakapp/picker'
-import { rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { ChecksumError, DiskSpaceError, ensureFile, fileNameFor, isVerified, partialDownloadGB, type DownloadDeps } from './downloader'
-import type { SetupState } from '../shared/types'
+import { ChecksumError, DiskSpaceError, ensureFile, fileNameFor, isManuallyPlaced, isVerified, partialDownloadGB, type DownloadDeps } from './downloader'
+import type { InstalledModelInfo, SetupState } from '../shared/types'
 import { t } from '../shared/i18n'
 import { tooWeak, needsDeferredLiveSpeech } from './localCheck'
 
@@ -43,10 +43,18 @@ const NOTES_RETRY_MS = [60_000, 5 * 60_000, 10 * 60_000]
 
 const DISK_HEADROOM_GB = 10
 
+export function isNetworkBlockedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err)
+  return /ECONNREFUSED|ECONNRESET|ERR_BLOCKED|HTTP (?:403|407|451)|proxy|firewall|certificate|UNABLE_TO_VERIFY|SELF_SIGNED|CERT_|SSL/i.test(msg)
+}
+
 /** Plain-English message for anything that can go wrong during setup. */
 export function friendly(err: unknown): string {
   if (err instanceof DiskSpaceError) return t('The download needs {gb} GB more free space.', { gb: err.needGB })
   if (err instanceof ChecksumError) return t('The downloaded file is damaged.')
+  if (isNetworkBlockedError(err)) {
+    return t('Network blocked or restricted the download. Check your firewall or proxy, or place the model file manually.')
+  }
   const msg = err instanceof Error ? err.message : String(err)
   if (/fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|network|socket|HTTP \d|receiving data/i.test(msg)) {
     return t('Download interrupted. Check your connection and try again.')
@@ -67,6 +75,7 @@ export class SetupController {
   private backgroundItem: Item | undefined
   private firstItem: Item | undefined
   private embedItem: Item | undefined
+  private setupAbort: AbortController | undefined
   private notesAbort: AbortController | undefined
   private upgradeAbort: AbortController | undefined
   private upgradeDownload: Promise<void> | undefined
@@ -101,6 +110,31 @@ export class SetupController {
 
   notesPath() { return this.paths?.recommendedLlm ?? this.paths?.llm }
 
+  /** Lists model files currently present in the local models folder along with file size and whether each is in active use. */
+  modelsInventory(): InstalledModelInfo[] {
+    const active = new Set([this.paths?.asr, this.notesPath(), this.paths?.embed].filter((p): p is string => !!p))
+    const dirs: Array<{ kind: InstalledModelInfo['kind']; dir: string }> = [
+      { kind: 'asr', dir: join(this.deps.modelsDir, 'asr') },
+      { kind: 'llm', dir: join(this.deps.modelsDir, 'llm') },
+      { kind: 'embed', dir: join(this.deps.modelsDir, 'embed') },
+    ]
+    const out: InstalledModelInfo[] = []
+    for (const { kind, dir } of dirs) {
+      if (!existsSync(dir)) continue
+      try {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (!entry.isFile() || !/\.(gguf|bin)$/i.test(entry.name)) continue
+          const full = join(dir, entry.name)
+          try {
+            const size = statSync(full).size
+            if (size > 0) out.push({ name: entry.name, kind, bytes: size, inUse: active.has(full), path: full })
+          } catch { /* ignore transiently deleted files */ }
+        }
+      } catch { /* ignore unreadable dirs */ }
+    }
+    return out.sort((a, b) => Number(b.inUse) - Number(a.inUse) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+  }
+
   /** The engine has disposed the old model and successfully loaded this one, inside the serial job queue. */
   notesModelLoaded(path: string) {
     const first = this.paths?.llm
@@ -128,8 +162,7 @@ export class SetupController {
     this.notesAbort = undefined
     this.retryNotes?.()
     this.upgradeAbort?.abort()
-    if (this.firstItem) rmSync(join(this.firstItem.dir, this.firstItem.fileName + '.part'), { force: true })
-    if (this.backgroundItem) rmSync(join(this.backgroundItem.dir, this.backgroundItem.fileName + '.part'), { force: true })
+    this.cleanPartialFiles()
     this.set({
       ...this._state,
       notesDownloading: undefined,
@@ -145,6 +178,50 @@ export class SetupController {
       notesUpgradeError: undefined,
     })
     await this.background?.catch(() => {})
+  }
+
+  /** Cancel all pending/active downloads (speech, notes, embedding, upgrade) and mark setup ready for Cloud AI mode. */
+  async useCloudModeOnly(): Promise<void> {
+    this.deps.notesPreference?.save(true)
+    this.deps.upgradePreference?.save(true)
+    this.setupAbort?.abort()
+    this.notesAbort?.abort()
+    this.notesAbort = undefined
+    this.retryNotes?.()
+    this.upgradeAbort?.abort()
+    this.cleanPartialFiles()
+    this.paths ??= { asr: '' }
+    this.set({
+      phase: 'ready',
+      fraction: 1,
+      message: undefined,
+      networkBlocked: undefined,
+      notesDownloading: undefined,
+      notesFraction: undefined,
+      notesTotalBytes: undefined,
+      notesEtaSec: undefined,
+      notesError: undefined,
+      notesUpgradePending: undefined,
+      notesUpgradeDownloading: undefined,
+      notesUpgradeFraction: undefined,
+      notesUpgradeTotalBytes: undefined,
+      notesUpgradeEtaSec: undefined,
+      notesUpgradeError: undefined,
+    })
+    await this.background?.catch(() => {})
+  }
+
+  private cleanPartialFiles() {
+    if (this.firstItem) rmSync(join(this.firstItem.dir, this.firstItem.fileName + '.part'), { force: true })
+    if (this.backgroundItem) rmSync(join(this.backgroundItem.dir, this.backgroundItem.fileName + '.part'), { force: true })
+    if (this.embedItem) rmSync(join(this.embedItem.dir, this.embedItem.fileName + '.part'), { force: true })
+    for (const sub of ['asr', 'llm', 'embed']) {
+      const dir = join(this.deps.modelsDir, sub)
+      if (!existsSync(dir)) continue
+      try {
+        for (const f of readdirSync(dir)) if (f.endsWith('.part')) rmSync(join(dir, f), { force: true })
+      } catch { /* ignore cleanup error */ }
+    }
   }
 
   downloadUpgrade() {
@@ -224,14 +301,19 @@ export class SetupController {
     try { await this.run() } finally { this.busy = false }
   }
 
-  /** Retry setup, wake the existing first-model wait, or retry the failed bigger model. */
+  /** Retry setup, start deferred first-run local setup, wake the first-model wait, or retry the bigger model. */
   async retry() {
-    if (this._state.phase === 'error') { this.recheck = true; return this.start() }
+    if (this._state.phase === 'error' || (this._state.phase === 'checking' && !this.busy && !this.paths)) {
+      if (this._state.phase === 'error') this.recheck = true
+      return this.start()
+    }
     if (this.retryNotes) { this.retryNotes(); return }
     if (this._state.phase === 'ready' && this.backgroundFailed) this.downloadUpgrade()
   }
 
   private async run() {
+    const abort = new AbortController()
+    this.setupAbort = abort
     this.set({ phase: 'checking', fraction: 0 })
     try {
       const [hw, catalog] = await Promise.all([this.deps.getHardware(), this.deps.getCatalog()])
@@ -253,7 +335,7 @@ export class SetupController {
       this.firstItem = starterItem
       this.backgroundItem = later && llmItem(dirs.llm, later)
       const bigger = this.backgroundItem
-      const hasUpgrade = !!bigger && isVerified(bigger.dir, bigger.fileName, this.sha(bigger))
+      const hasUpgrade = !!bigger && this.hasModelFile(bigger)
       const skipped = this.deps.upgradePreference?.load() ?? false
       const e = catalog.embedding
       const embedItem: Item = { url: e.url, sha256: e.sha256, bytes: e.bytes, dir: dirs.embed, fileName: fileNameFor(e.url) }
@@ -273,15 +355,16 @@ export class SetupController {
 
       const waitFor: Item[] = [asrItem(recordOnly ? slowest : speed ? keep ?? candidates[0] : asr.model)]
       const total = waitFor.reduce((n, i) => n + i.bytes, 0)
-      // room for the first notes model too, so it never runs out of disk after ready
-      await this.checkDisk([...waitFor, ...(hasUpgrade ? [] : [starterItem]), embedItem])
+      const skipLocalNotes = this.deps.notesPreference?.load() === true
+      // room for the first notes model too, unless Cloud AI mode skipped local notes downloads
+      await this.checkDisk([...waitFor, ...(!skipLocalNotes && !hasUpgrade ? [starterItem] : []), ...(skipLocalNotes ? [] : [embedItem])])
 
       let done = 0
       const report = (item: Item, fraction: number) => this.set({ phase: 'downloading', fraction: Math.min(1, (done + item.bytes * fraction) / total) })
       const get = async (item: Item) => {
         // already on disk: no progress to show, so a finished install goes straight to ready
-        if (!isVerified(item.dir, item.fileName, this.sha(item))) report(item, 0)
-        const path = await this.fetch(item, (p) => report(item, p.fraction))
+        if (!this.hasModelFile(item)) report(item, 0)
+        const path = await this.fetch(item, (p) => report(item, p.fraction), abort.signal)
         done += item.bytes
         return path
       }
@@ -307,13 +390,14 @@ export class SetupController {
       this.paths = { asr: asrPath, ...(recordOnly ? { recordOnly: true } : {}) }
       if (hasUpgrade) {
         this.paths.recommendedLlm = join(bigger!.dir, bigger!.fileName)
-        if (isVerified(starterItem.dir, starterItem.fileName, this.sha(starterItem))) this.paths.llm = join(starterItem.dir, starterItem.fileName)
+        if (this.hasModelFile(starterItem)) this.paths.llm = join(starterItem.dir, starterItem.fileName)
       }
       this.set({ phase: 'ready', fraction: 1, notesUpgradeBytes: bigger?.bytes, notesUpgradeSkipped: skipped, notesUpgradeInstalled: hasUpgrade })
       this.startNotes(starterItem, embedItem)
     } catch (err) {
+      if (abort.signal.aborted) return
       console.error('setup failed', err)
-      this.set({ phase: 'error', fraction: this._state.fraction, message: friendly(err) })
+      this.set({ phase: 'error', fraction: this._state.fraction, message: friendly(err), ...(isNetworkBlockedError(err) ? { networkBlocked: true } : {}) })
     }
   }
 
@@ -455,8 +539,12 @@ export class SetupController {
     return this.upgradeDownload
   }
 
+  private hasModelFile(i: Item) {
+    return isVerified(i.dir, i.fileName, this.sha(i)) || isManuallyPlaced(i.dir, i.fileName)
+  }
+
   private async checkDisk(items: Item[]) {
-    const missing = items.filter((i) => !isVerified(i.dir, i.fileName, this.sha(i)))
+    const missing = items.filter((i) => !this.hasModelFile(i))
     if (!missing.length) return
     const need = missing.reduce((n, i) => n + i.bytes / 1e9 - partialDownloadGB(i.dir, i.fileName), 0) + DISK_HEADROOM_GB - (await this.deps.download.freeDiskGB(this.deps.modelsDir))
     if (need > 0) throw new DiskSpaceError(Math.ceil(need))
@@ -464,8 +552,12 @@ export class SetupController {
 
   private sha(i: Item) { return this.deps.sha256Override ?? i.sha256 }
 
-  /** Download (or reuse) a verified file, retrying transient failures. */
+  /** Download (or reuse) a verified or manually-placed file, retrying transient failures. */
   private async fetch(i: Item, onProgress?: (p: { fraction: number; etaSec: number }) => void, signal?: AbortSignal): Promise<string> {
+    if (isManuallyPlaced(i.dir, i.fileName)) {
+      console.info('NOTES', `using manually placed model ${i.fileName}`)
+      return join(i.dir, i.fileName)
+    }
     const delays = this.deps.retryDelaysMs ?? [2000, 8000]
     for (let attempt = 0; ; attempt++) {
       try {

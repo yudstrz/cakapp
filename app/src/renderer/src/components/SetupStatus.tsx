@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Check, LoaderCircle, Lock } from './Icons'
 import type { SetupState } from '../../../shared/types'
 import { language, t } from '../../../shared/i18n'
@@ -19,16 +20,27 @@ export function setupItems(state: SetupState): StatusItem[] {
   }]
 }
 
-/** The quiet line under the first run: the first thing still on its way, or that it's all ready */
+/** The quiet line under the first run, with a Cancel action whenever a model download is actively running. */
 export function SetupStatus({ state }: { state: SetupState }) {
+  const [cancelling, setCancelling] = useState(false)
   const items = setupItems(state)
   const busy = items.find((i) => !i.done)
   const shown = busy ?? items[items.length - 1]
   const Icon = !busy ? Check : state.phase === 'downloading' ? LoaderCircle : Lock
+  const cancel = async () => {
+    if (cancelling) return
+    setCancelling(true)
+    try { await window.cakapp.setup.cancelAll?.() } finally { setCancelling(false) }
+  }
   return (
-    <p data-testid="onboarding-setup-status" data-item={shown.id} className="setup-status">
+    <div data-testid="onboarding-setup-status" data-item={shown.id} className="setup-status">
       <Icon size={12} aria-hidden="true" className={Icon === LoaderCircle ? 'animate-spin motion-reduce:animate-none' : undefined} />
       <span>{shown.text}</span>
-    </p>
+      {state.phase === 'downloading' && (
+        <button type="button" data-testid="setup-status-cancel" disabled={cancelling} className="ob-status-cancel no-drag" onClick={() => void cancel()}>
+          {cancelling ? t('Cancelling…') : t('Cancel')}
+        </button>
+      )}
+    </div>
   )
 }

@@ -33,10 +33,29 @@ function shortMeetingTitle(raw: string): string {
   return title
 }
 
+const safeTrayLocale = (raw: string | undefined): string => {
+  const fallback = language() || 'en-US'
+  if (!raw) return fallback
+  const cleaned = raw.trim().replace(/@.*$/, '').replace(/\..*$/, '').replace(/_/g, '-')
+  if (!cleaned) return fallback
+  try {
+    return Intl.getCanonicalLocales(cleaned)[0] ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function formatTrayTime(start: number, dated: boolean, locale: string = language(), hour12?: boolean): string {
   const date = new Date(start)
-  const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', hour12 })
-  return dated ? `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${time}` : time
+  const resolved = safeTrayLocale(locale)
+  try {
+    const time = date.toLocaleTimeString(resolved, { hour: 'numeric', minute: '2-digit', hour12 })
+    return dated ? `${date.toLocaleDateString(resolved, { month: 'short', day: 'numeric' })} ${time}` : time
+  } catch {
+    const fallback = language() || 'en-US'
+    const time = date.toLocaleTimeString(fallback, { hour: 'numeric', minute: '2-digit', hour12 })
+    return dated ? `${date.toLocaleDateString(fallback, { month: 'short', day: 'numeric' })} ${time}` : time
+  }
 }
 
 export function trayTitle(active: { elapsedMs: number; paused: boolean } | null, next?: CalEvent, now = Date.now(), clock = formatTrayTime): string {

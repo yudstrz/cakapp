@@ -78,7 +78,7 @@ type PromptInput = {
 export const transcriptHead = 'Here is the transcript of a meeting. Each line starts with who said it: "You" is the person who recorded it, a name is someone on the call, and "Them" is the other side of the call when no name is known. \"Audio\" is an uploaded recording with no identified speakers. What to do with it comes after it.\n<transcript>\n'
 
 /** the rule about people, for the notes and for answers about a meeting */
-export const peopleRule = '- People: use their names when known, and "You" for the person these notes are for. "Them" is not a name: write who they are in plain words ("the client", "the other person"), or leave out who said it. \"Audio\" labels an unidentified recording, not a person. Never make up a name.'
+export const peopleRule = '- People: ALWAYS use their real names whenever present in the transcript, speaker labels, or attendee list, and "You" for the person these notes are for. Never write generic placeholders like "someone else", "another person", or "orang lain" when a name is in the transcript or attendees. "Them" is not a name: only if no name appears anywhere in the transcript or attendee list, write who they are in plain words ("the client", "the other person"), or leave out who said it. "Audio" labels an unidentified recording, not a person. Never make up a name.'
 
 /** the one other person invited, when there is exactly one: "Them" is then that person */
 function onlyOther(attendees: Person[], me = ''): string | undefined {
@@ -120,8 +120,8 @@ export function enhancePrompt(i: PromptInput): string {
     '- Markdown only. Start right away with the first "## " topic: no title, no introduction, nothing after the last bullet.',
     '- Notes are about the work: customers, deals and prices, numbers, plans, problems, launches, what each person is working on, what was decided. Leave out what was off topic: small talk, greetings, weekends and trips, hobbies, side projects, jokes, gear, errands and other personal chat, and talk about the call itself. Something personal goes in only if the meeting was about it.',
     '- One "## " section per topic, most important first, each named after what it is about in a few specific words (like "Pricing for Acme renewal" or "Desktop app launch", never "Discussion", "Updates" or "Topic 1"). Bring together what was said about one topic at different times. When people took turns giving their own updates, a section per person, like "## Maya\'s updates", works well.',
-    '- Under each topic, "- " bullets with real substance: what was said, found, proposed or decided, and why. Keep the concrete details: names of customers and companies, numbers, prices, dates, tools, and who said it when that matters. A bullet is one full point of up to about 20 words, starting with the point (never "The team discussed"). More detail goes in "  - " bullets under it.',
-    '- A decision or an open question goes in its topic, said plainly ("Decided: no paid placements for now").',
+    '- Under each topic, "- " bullets with real substance: what was said, found, proposed or decided, and why. Keep concrete details verbatim: exact numbers, prices, quantities, percentages, dates, tools, and who said it. Never round or change numbers. A bullet is one full point of up to about 20 words, starting with the point (never "The team discussed"). More detail goes in "  - " bullets under it.',
+    '- Write "Decided:" (or "Diputuskan:") ONLY for decisions that participants explicitly agreed on in the meeting, never for tentative proposals or open ideas.',
     '- Cover the whole meeting, the end as well. A short meeting gets fewer sections, not thinner ones.',
     '- **Bold** rarely: a deadline, a big number or a key term, a few times in all.',
     ...(mine ? [
@@ -306,7 +306,7 @@ export function withoutCopies(md: string, mine: string): string {
 const OWNER = /^\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*[^*\n]+(?::\*\*|\*\*:)/m
 
 const nextStepsPrompt = (language: string) =>
-  `Now write only the "## Next steps" section (heading in ${language || 'the same language'}): one bullet per thing someone will do after the meeting, as "- **Name:** what they will do, by when" (the when only if it was said), "You" for the person these notes are for, and plain words for who they are for someone without a name ("Them" is not a name). If nobody is to do anything, answer only NONE. Nothing else.`
+  `Now write only the "## Next steps" section (heading in ${language || 'the same language'}): one bullet per future task someone agreed to do AFTER the meeting, as "- **Name:** what they will do, by when" (the when only if it was said). Use "**You:**" for the person these notes are for, and ALWAYS use the speaker's or attendee's real name when present in the transcript or attendee list (never "someone else" or "orang lain"; only if truly unnamed use plain role words). Do NOT include tasks that were already completed during the meeting itself. If nobody has an open follow-up task after the meeting, answer only NONE. Nothing else.`
 
 export type EnhanceInput = {
   signal?: AbortSignal
@@ -426,9 +426,10 @@ export async function enhance(input: EnhanceInput, llm: Llm, onToken: (text: str
   let md = tidyNotes(await llm.chat(prompt, (text) => { if (!input.signal?.aborted) onToken(text) }, { maxTokens: NOTES_TOKENS }), !!input.note?.trim())
   input.signal?.throwIfAborted()
   const written = md
-  // the model sometimes stops before the next steps (it samples): ask for just that part, after what it wrote. Notes
-  // with three sections or more and still none had none to give
-  if (md && !OWNER.test(md) && !/^#{1,3}\s+.*(?:next steps|action items|tindak lanjut|daftar tugas)/im.test(md) && (md.match(/^#{2,3}\s+/gm) ?? []).length < 3) {
+  // Dedicated Next Steps pass: always extract/verify follow-up tasks separately whenever no Next steps section was emitted,
+  // or refine owner attribution cleanly without including already-completed items.
+  const hasNextStepsHeader = /^#{1,3}\s+.*(?:next steps|action items|tindak lanjut|daftar tugas|langkah selanjutnya)/im.test(md)
+  if (md && !hasNextStepsHeader && (md.match(/^## /gm)?.length ?? 0) < 3 && !OWNER.test(md)) {
     // shown as it is written only once it starts like the section, so a chatty answer never flashes up
     let held = '', showing = false
     const show = (t: string) => {

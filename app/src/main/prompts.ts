@@ -8,7 +8,7 @@ import { floatingType, floatOverFullScreen } from './float'
 import { activeMeeting, onMeetingStop } from './meeting'
 
 const BACKGROUND = process.env.CAKAPP_BACKGROUND === '1'
-const ACTIONS: readonly string[] = ['take-notes', 'close', 'stop', 'keep-going'] satisfies PromptAction[]
+const ACTIONS: readonly string[] = ['take-notes', 'prepare-note', 'close', 'stop', 'keep-going'] satisfies PromptAction[]
 
 /** the card at the top right: small, frameless, on top of everything, appears without taking focus from what the person is doing */
 function createCard(kind: PromptView['kind'], os = 'darwin'): BrowserWindow {
@@ -43,8 +43,10 @@ export function createPrompts(d: {
   /** is a Cakapp window on screen? If not, a system notification says it too */
   windowVisible(): boolean
   takeNotes(p: Prompt): void
+  prepareEvent?(e: { id: string; title: string; start: number; url: string | null }): void
   stop(meetingId: string): void
   dismissed(key: string): void
+  dismissUpcoming?(eventId: string): void
   keepGoing(): void
   dismissStop(): void
   /** show a meeting's note (clicking "Call ended") */
@@ -75,6 +77,9 @@ export function createPrompts(d: {
     if (v.kind === 'start') {
       if (action === 'take-notes' && p) d.takeNotes(p)
       else d.dismissed(v.key)
+    } else if (v.kind === 'upcoming') {
+      if (action === 'prepare-note') d.prepareEvent?.({ id: v.eventId, title: v.title, start: v.startAt, url: v.url })
+      else d.dismissUpcoming?.(v.eventId)
     } else if (activeMeeting()?.id === v.meetingId) {
       if (action === 'stop') d.stop(v.meetingId)
       else if (action === 'close') d.dismissStop()
@@ -90,11 +95,11 @@ export function createPrompts(d: {
     if (!BACKGROUND) card.once('ready-to-show', () => card?.showInactive())
     notice?.n?.close(); notice = null
     if (!d.windowVisible()) {
-      const title = v.kind === 'start' ? t('Take notes?') : t('Stop recording?')
+      const title = v.kind === 'start' ? t('Take notes?') : v.kind === 'upcoming' ? t('Meeting starting soon') : t('Stop recording?')
       const body = v.title || (v.kind === 'start' && v.app ? t('{app} call', { app: v.app }) : '')
       // clicking it says yes, for this card only (a newer card has its own)
       const mine = v
-      const click = () => { if (view === mine) act(mine.kind === 'start' ? 'take-notes' : 'stop') }
+      const click = () => { if (view === mine) act(mine.kind === 'start' ? 'take-notes' : mine.kind === 'upcoming' ? 'prepare-note' : 'stop') }
       notice = { title, body, click }
       // test runs show none: the click is made through the fake hooks
       if (!BACKGROUND && Notification.isSupported()) {
@@ -110,8 +115,20 @@ export function createPrompts(d: {
   ipcMain.handle('prompt:act', (_e, action: unknown) => { if (ACTIONS.includes(action as PromptAction)) act(action as PromptAction) })
 
   return {
-    offer(p: Prompt) { prompt = p; show({ kind: 'start', key: p.key, app: p.app, title: p.title }) },
-    askStop(m: Meeting) { prompt = null; show({ kind: 'stop', meetingId: m.id, title: m.title }) },
+    offer(p: Prompt) {
+      if (view?.kind === 'start' && view.key === p.key) return
+      prompt = p; show({ kind: 'start', key: p.key, app: p.app, title: p.title })
+    },
+    upcomingReminder(e: { id: string; title: string; start: number; url: string | null }) {
+      if (view?.kind === 'upcoming' && view.eventId === e.id) return
+      if (view && view.kind !== 'upcoming') return
+      prompt = null
+      show({ kind: 'upcoming', eventId: e.id, title: e.title, startAt: e.start, url: e.url })
+    },
+    askStop(m: Meeting) {
+      if (view?.kind === 'stop' && view.meetingId === m.id) return
+      prompt = null; show({ kind: 'stop', meetingId: m.id, title: m.title })
+    },
     hide: close,
     /** the recording stopped by itself because the call ended: no card, a notification while Cakapp is away; clicking it opens the note to resume */
     stopped(m: Meeting) {

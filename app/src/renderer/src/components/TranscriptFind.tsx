@@ -18,10 +18,12 @@ type Props = {
   onFinding: (finding: boolean) => void
   toolbar?: HTMLElement | null
   onClose?: () => void
+  verbatim?: boolean
+  onToggleVerbatim?: () => void
 }
 
 /** Search owns its state and paints native text ranges; keystrokes never redraw the transcript. */
-export function TranscriptFind({ lines, list, active, playbackInset, beforeScroll, onFinding, toolbar, onClose }: Props) {
+export function TranscriptFind({ lines, list, active, playbackInset, beforeScroll, onFinding, toolbar, onClose, verbatim, onToggleVerbatim }: Props) {
   useLanguage()
   const countId = useId(), fieldId = useId()
   const [open, setOpen] = useState(false), [query, setQuery] = useState('')
@@ -146,6 +148,12 @@ export function TranscriptFind({ lines, list, active, playbackInset, beforeScrol
       </div>
     </div>
   </div>
+    {onToggleVerbatim && (
+      <button type="button" data-testid="transcript-verbatim" aria-pressed={!!verbatim} onClick={onToggleVerbatim}
+        title={t('Show filler words and stutters')} className={`ghost-btn text-xs px-2 py-1 ${verbatim ? 'text-ink bg-[var(--control)]' : 'text-muted'}`}>
+        {t('Verbatim')}
+      </button>
+    )}
     {onClose && <div className="transcript-actions"><button data-testid="transcript-close" onClick={onClose} aria-label={t('Hide transcript')} title={t('Hide transcript')} className="ghost-btn workspace-icon"><ChevronDown size={15} aria-hidden="true" /></button></div>}
   </div>
   return active ? toolbar ? createPortal(control, toolbar) : control : null

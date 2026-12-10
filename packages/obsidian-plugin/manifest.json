@@ -1,0 +1,10 @@
+{
+  "id": "cakapp-sync",
+  "name": "Cakapp Meetings",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Import and sync Cakapp meeting notes, transcripts, and playable audio links into your Obsidian vault while preserving custom frontmatter properties.",
+  "author": "Maxy Academy",
+  "authorUrl": "https://maxy.academy",
+  "isDesktopOnly": true
+}

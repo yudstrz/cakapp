@@ -146,7 +146,7 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
     // runs freely, which is why the window is made with throttling off
     win.webContents.setBackgroundThrottling(!shown)
     if (BACKGROUND) return
-    if (!shown) { win.setAlwaysOnTop(false); win.hide() }
+    if (!shown) { win.setAlwaysOnTop?.(false); win.hide() }
     else if (sized && !win.isVisible()) { floatOverFullScreen(win); win.showInactive() }
   }
 

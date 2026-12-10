@@ -1,3 +1,5 @@
+import { mergeCallAndInviteAttendees } from '../../shared/people'
+import { diarizeSegments, shouldDiarizeSegments } from '../asr/diarize'
 import type { RecordingStart } from '../meeting'
 import type { Meeting, Store } from '../store'
 import { nameFor, othersIn, type CallSample } from './attribute'
@@ -79,6 +81,11 @@ export function hookCallNames(p: {
   now?: () => number
   /** how the quiet check runs (every 2 s; tests call checkQuiet themselves) */
   every?: (fn: () => void, ms: number) => unknown
+  /** post-meeting acoustic speaker diarization when the call app did not provide names */
+  diarize?: {
+    enabled: () => boolean
+    readRemoteAudio: (meetingId: string) => Promise<((startMs: number, endMs: number) => Float32Array | null) | null>
+  }
 }) {
   // info, not log: main.log keeps info, warn and error, and these lines are how a call that stayed Them gets explained
   const log = p.log ?? ((s: string) => console.info(s))
@@ -171,13 +178,33 @@ export function hookCallNames(p: {
       const names = lines.map((x) => ({ id: x.id, speaker: nameFor(x, tl, o) }))
       const moved = names.filter((x, i) => x.speaker !== lines[i].speaker)
       if (moved.length) p.store.setSegmentSpeakers(moved)
-      // everyone seen in the call is one of the people at the meeting
+
+      // Post-meeting on-device speaker diarization (beta): inactive if call app already provided names.
+      let diarizedCount = 0
+      const updatedLines = p.store.segments(m.id, { hidden: true }).filter((x) => x.track === 'them' && !s.priorLines.has(x.id))
+      if (p.diarize?.enabled() && shouldDiarizeSegments(updatedLines)) {
+        try {
+          const readSlice = await p.diarize.readRemoteAudio(m.id)
+          if (readSlice) {
+            const labels = diarizeSegments(updatedLines, readSlice)
+            if (labels.length) {
+              p.store.setSegmentSpeakers(labels)
+              diarizedCount = labels.length
+            }
+          }
+        } catch (err) {
+          console.warn('speaker diarization skipped', err)
+        }
+      }
+
+      // everyone seen in the call is one of the people at the meeting (deduplicated against invite emails / "Last, First")
       const cur = p.store.meeting(m.id)
-      const known = new Set(cur?.attendees.map((a) => a.name.toLocaleLowerCase()) ?? [])
-      const added = othersIn(tl, o).filter((n) => !known.has(n.toLocaleLowerCase()))
-      if (cur && added.length) p.store.updateMeeting(m.id, { attendees: [...cur.attendees, ...added.map((name) => ({ name, email: null }))] })
-      log(`call names: ${s.samples.length} readings, ${names.filter((x) => x.speaker).length} of ${lines.length} lines of the other side named, ${added.length} people added`)
-      if (moved.length || added.length) p.changed(m.id)
+      const detectedOthers = othersIn(tl, o)
+      const merged = cur ? mergeCallAndInviteAttendees(cur.attendees, detectedOthers) : []
+      const attendeesChanged = !!cur && JSON.stringify(merged) !== JSON.stringify(cur.attendees)
+      if (cur && attendeesChanged) p.store.updateMeeting(m.id, { attendees: merged })
+      log(`call names: ${s.samples.length} readings, ${names.filter((x) => x.speaker).length} of ${lines.length} lines of the other side named${diarizedCount ? `, ${diarizedCount} diarized` : ''}, attendees=${merged.length}`)
+      if (moved.length || diarizedCount > 0 || attendeesChanged) p.changed(m.id)
     })().catch((e) => console.error('call names after the meeting failed', e)).finally(() => { sessions.delete(m.id); finals.delete(m.id) })
     finals.set(m.id, final)
   })

@@ -95,8 +95,8 @@ fn names_of(pid: u32) -> Vec<String> {
     if let Ok(comm) = std::fs::read_to_string(format!("{dir}/comm")) {
         names.push(comm.trim_end().to_string());
     }
-    if let Some(argv0) = std::fs::read(format!("{dir}/cmdline")).ok().and_then(|c| parse::argv0_base(&c)) {
-        names.push(argv0);
+    if let Ok(cmdline) = std::fs::read(format!("{dir}/cmdline")) {
+        names.extend(parse::cmdline_names(&cmdline));
     }
     if let Some(id) = flatpak_of(pid) {
         names.push(id);

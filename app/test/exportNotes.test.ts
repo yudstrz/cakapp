@@ -134,4 +134,19 @@ describe('shareTarget: what is copied is what is shown', () => {
     expect(out).toContain('おはようございます。今日の議題です。')
     expect(out).toContain('请确认最终发布时间。我们今天完成。')
   })
+  it('renders tables in plain text and semantic HTML and includes summary metadata when provided', () => {
+    const tableMd = '## Summary\n| Owner | Task |\n| --- | --- |\n| Maya | Ship |\n| Sam | Verify |'
+    const out = toClipboard(tableMd, false, {
+      title: meeting.title,
+      startedAt: meeting.startedAt,
+      attendees: meeting.attendees,
+    })
+    expect(out.text).toContain('Weekly sync')
+    expect(out.text).toContain('With: Maya Chen, Sam')
+    expect(out.text).toContain('Owner | Task')
+    expect(out.text).toContain('Maya | Ship')
+    expect(out.html).toContain('<h1>Weekly sync</h1>')
+    expect(out.html).toContain('<p>With: Maya Chen, Sam</p>')
+    expect(out.html).toContain('<table><thead><tr><th>Owner</th><th>Task</th></tr></thead><tbody><tr><td>Maya</td><td>Ship</td></tr><tr><td>Sam</td><td>Verify</td></tr></tbody></table>')
+  })
 })

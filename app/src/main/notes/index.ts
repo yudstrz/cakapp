@@ -33,6 +33,8 @@ export function hookNotes(p: {
   language: (id: string) => string | null
   /** read when writing, so regenerations use the current default */
   summaryLanguage?: () => string
+  /** whether summaries start automatically after the call/transcription (default true) */
+  autoSummarize?: () => boolean
   onStop: (fn: (m: Meeting) => void) => unknown
   /** a meeting's notes changed: status, draft or saved text */
   send: (v: NoteView) => void
@@ -236,12 +238,19 @@ export function hookNotes(p: {
   const afterStop = new Map<string, Promise<void>>()
   p.onStop((m) => {
     stopped.delete(m.id)
-    set(m.id, 'waiting')
+    if (!p.autoSummarize || p.autoSummarize()) set(m.id, 'waiting')
     const done = Promise.resolve().then(async () => {
       await p.transcribed(m.id)
       // the names from the call are quick; a stuck pass never holds the notes back for long
       if (p.named) await upTo(p.named(m.id), p.namesWaitMs ?? NAMES_WAIT_MS)
-      if (!resuming.has(m.id) && afterStop.get(m.id) === done) await queueWrite(m.id)
+      if (stopped.has(m.id) || resuming.has(m.id) || afterStop.get(m.id) !== done) return
+      if (p.autoSummarize && !p.autoSummarize()) {
+        const latest = p.store.meeting(m.id)
+        if (latest?.state === 'stopped') { p.store.updateMeeting(m.id, { state: 'done' }); p.changed(m.id) }
+        p.send(view(m.id))
+        return
+      }
+      await queueWrite(m.id)
     }).catch((e) => console.error('notes after the meeting failed', e)).finally(() => { if (afterStop.get(m.id) === done) afterStop.delete(m.id) })
     afterStop.set(m.id, done)
   })

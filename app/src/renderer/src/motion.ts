@@ -21,11 +21,11 @@ export const surfaceMotion = { settleMs: 280 } as const
 
 /** Scripted scrolling respects the same system preference as CSS motion. Read it at use time. */
 export const scrollBehavior = (): ScrollBehavior =>
-  window.matchMedia(REDUCED).matches ? 'auto' : 'smooth'
+  typeof window !== 'undefined' && window.matchMedia?.(REDUCED)?.matches ? 'auto' : 'smooth'
 
 /** The system's reduced-motion setting, followed live */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED).matches)
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(REDUCED)?.matches)
   useEffect(() => {
     const q = window.matchMedia(REDUCED)
     const on = () => setReduced(q.matches)

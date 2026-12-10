@@ -20,8 +20,10 @@
 //                                    → one JSON line every MS ms until stdin closes: the call app's meeting windows as
 //                                       accessibility trees {"t","app","windows":[{"title","id","tree"}]}, or {"t","error"};
 //                                       with --pid, only the app processes those mic processes belong to
+import ApplicationServices
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 import CoreAudio
 import EventKit
 import Foundation
@@ -54,6 +56,34 @@ func status() -> String {
 }
 
 func needAccess() { if status() != "granted" { fail("Cakapp doesn't have access to Calendar yet. Allow it in System Settings → Privacy & Security → Calendars.") } }
+
+func watchDictationKey(_ name: String) -> Never {
+  let target: (code: UInt16, mask: NSEvent.ModifierFlags)
+  switch name {
+  case "RightShift": target = (60, .shift)
+  case "RightOption", "RightAlt": target = (61, .option)
+  case "RightControl": target = (62, .control)
+  case "Fn": target = (63, .function)
+  default: target = (60, .shift)
+  }
+  var pressed = false
+  let emit = { (down: Bool) in
+    if pressed == down { return }
+    pressed = down
+    out(["t": down ? "down" : "up"])
+  }
+  _ = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { ev in
+    if ev.keyCode == target.code {
+      emit(ev.modifierFlags.contains(target.mask))
+    }
+  }
+  DispatchQueue.global().async {
+    while FileHandle.standardInput.availableData.count > 0 {}
+    exit(0)
+  }
+  RunLoop.current.run()
+  exit(0)
+}
 
 // MARK: Core Audio
 
@@ -533,6 +563,50 @@ case "call-watch":
   watchCalls(every: max(100, every), ids: rest, pids: pids)
 case "mic-devices":
   out(["devices": inputDevices()])
+case "dictation-focus":
+  let front = NSWorkspace.shared.frontmostApplication
+  let pid = front?.processIdentifier ?? 0
+  let sys = AXUIElementCreateSystemWide()
+  var focusedRef: CFTypeRef?
+  var role = ""
+  var subrole = ""
+  if AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success, let el = focusedRef {
+    let ax = el as! AXUIElement
+    var r: CFTypeRef?
+    if AXUIElementCopyAttributeValue(ax, kAXRoleAttribute as CFString, &r) == .success, let s = r as? String { role = s }
+    var sr: CFTypeRef?
+    if AXUIElementCopyAttributeValue(ax, kAXSubroleAttribute as CFString, &sr) == .success, let s = sr as? String { subrole = s }
+  } else if pid > 0 {
+    let appEl = AXUIElementCreateApplication(pid)
+    var r: CFTypeRef?
+    if AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success, let el = focusedRef {
+      let ax = el as! AXUIElement
+      if AXUIElementCopyAttributeValue(ax, kAXRoleAttribute as CFString, &r) == .success, let s = r as? String { role = s }
+      var sr: CFTypeRef?
+      if AXUIElementCopyAttributeValue(ax, kAXSubroleAttribute as CFString, &sr) == .success, let s = sr as? String { subrole = s }
+    }
+  }
+  out([
+    "bundleId": front?.bundleIdentifier ?? "",
+    "app": front?.localizedName ?? "",
+    "role": role,
+    "subrole": subrole,
+  ])
+case "dictation-paste":
+  let useShift = args.dropFirst().contains("--shift")
+  let src = CGEventSource(stateID: .hidSystemState)
+  // Virtual key 9 = ANSI 'V'
+  let vDown = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true)
+  let vUp = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: false)
+  let flags: CGEventFlags = useShift ? [.maskCommand, .maskShift] : [.maskCommand]
+  vDown?.flags = flags
+  vUp?.flags = flags
+  vDown?.post(tap: .cghidEventTap)
+  vUp?.post(tap: .cghidEventTap)
+  out(["ok": true])
+case "dictation-key-watch":
+  guard args.count >= 2 else { fail("dictation-key-watch KEY") }
+  watchDictationKey(args[1])
 default:
-  fail("usage: cakapp-mac calendar-status | calendar-auth | events FROM TO | mic-apps | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
+  fail("usage: cakapp-mac calendar-status | calendar-auth | events FROM TO | mic-apps | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID... | dictation-focus | dictation-paste [--shift] | dictation-key-watch KEY")
 }

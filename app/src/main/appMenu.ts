@@ -1,12 +1,21 @@
 import { app, ipcMain, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import { onLanguage, t } from '../shared/i18n'
 
+export type MeetingMenuActions = {
+  active(): boolean
+  paused(): boolean
+  pause(paused: boolean): void
+  stop(): void
+}
+
 /**
  * The Mac's menu bar for Cakapp: Electron's own menu, with every label in the interface language
  * (Electron's are English only). The roles keep what each item does and its shortcut.
  */
-export function appMenuTemplate(name = app.name, sidebar?: { open: boolean | null; toggle(): void }, reopen?: () => void, os = 'darwin'): MenuItemConstructorOptions[] {
-  if (os !== 'darwin') return pcMenuTemplate(sidebar)
+export function appMenuTemplate(name = app.name, sidebar?: { open: boolean | null; toggle(): void }, reopen?: () => void, os = 'darwin', meeting?: MeetingMenuActions): MenuItemConstructorOptions[] {
+  if (os !== 'darwin') return pcMenuTemplate(sidebar, meeting)
+  const recording = !!meeting?.active()
+  const paused = recording && !!meeting?.paused()
   return [
     { label: name, submenu: [
       { role: 'about', label: t('About {app}', { app: name }) },
@@ -54,6 +63,13 @@ export function appMenuTemplate(name = app.name, sidebar?: { open: boolean | nul
       { type: 'separator' },
       { role: 'front', label: t('Bring All to Front') },
     ] },
+    ...(meeting ? [{
+      label: t('Meeting'),
+      submenu: [
+        { id: 'meeting-pause', label: paused ? t('Resume recording') : t('Pause recording'), enabled: recording, click: () => meeting.pause(!paused) },
+        { id: 'meeting-stop', label: t('Stop recording'), enabled: recording, click: () => meeting.stop() },
+      ],
+    }] : []),
   ]
 }
 
@@ -61,7 +77,9 @@ export function appMenuTemplate(name = app.name, sidebar?: { open: boolean | nul
  * Windows and Linux: no app menu and no Mac-only items. The windows hide the menu bar; the menu stays
  * for its shortcuts (zoom, reload, the sidebar), with Ctrl.
  */
-function pcMenuTemplate(sidebar?: { open: boolean | null; toggle(): void }): MenuItemConstructorOptions[] {
+function pcMenuTemplate(sidebar?: { open: boolean | null; toggle(): void }, meeting?: MeetingMenuActions): MenuItemConstructorOptions[] {
+  const recording = !!meeting?.active()
+  const paused = recording && !!meeting?.paused()
   return [
     { label: t('File'), submenu: [
       { role: 'close', label: t('Close Window'), accelerator: 'Ctrl+W' },
@@ -94,17 +112,24 @@ function pcMenuTemplate(sidebar?: { open: boolean | null; toggle(): void }): Men
     { label: t('Window'), submenu: [
       { role: 'minimize', label: t('Minimize'), accelerator: 'Ctrl+M' },
     ] },
+    ...(meeting ? [{
+      label: t('Meeting'),
+      submenu: [
+        { id: 'meeting-pause', label: paused ? t('Resume recording') : t('Pause recording'), enabled: recording, click: () => meeting.pause(!paused) },
+        { id: 'meeting-stop', label: t('Stop recording'), enabled: recording, click: () => meeting.stop() },
+      ],
+    }] : []),
   ]
 }
 
 /** Sets the menu, and sets it again when the interface language changes */
-export function installAppMenu(mainWindow: () => BrowserWindow | undefined, reopen?: () => void, os = 'darwin') {
+export function installAppMenu(mainWindow: () => BrowserWindow | undefined, reopen?: () => void, os = 'darwin', meeting?: MeetingMenuActions) {
   let open: boolean | null = null
   const toggle = () => {
     const window = mainWindow()
     if (open !== null && window && !window.isDestroyed()) window.webContents.send('sidebar:toggle')
   }
-  const set = () => Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(app.name, { open, toggle }, reopen && !mainWindow()?.isVisible() ? reopen : undefined, os)))
+  const set = () => Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(app.name, { open, toggle }, reopen && !mainWindow()?.isVisible() ? reopen : undefined, os, meeting)))
   ipcMain.on('sidebar:state', (event, value: unknown) => {
     if (event.sender !== mainWindow()?.webContents || (value !== null && typeof value !== 'boolean') || value === open) return
     open = value

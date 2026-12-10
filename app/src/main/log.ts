@@ -9,12 +9,16 @@ export function logLine(level: string, args: unknown[], at = new Date()): string
   return `${at.toISOString()} ${level} ${sanitizeLog(body)}\n`
 }
 
-/** Append, keeping the file under cap bytes: rotate previous log to *.old.log so earlier events stay readable. */
+/** Append, keeping the file under cap bytes: rotate previous log to *.old.log while tolerating file locks from other apps. */
 export function writeLog(file: string, line: string, cap = 2_000_000) {
   mkdirSync(dirname(file), { recursive: true })
   if (existsSync(file) && statSync(file).size + line.length > cap) {
     const old = file.endsWith('.log') ? file.replace(/\.log$/, '.old.log') : join(dirname(file), 'main.old.log')
-    renameSync(file, old)
+    try {
+      renameSync(file, old)
+    } catch {
+      // Another process holds *.old.log or main.log; continue writing to main.log without dropping logs.
+    }
   }
   appendFileSync(file, line)
 }

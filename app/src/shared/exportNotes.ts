@@ -38,10 +38,18 @@ function listText(list: PMNode, depth: number, out: string[]) {
   }
 }
 
+function tableText(table: PMNode, out: string[]) {
+  for (const row of kids(table)) {
+    const cells = kids(row).map((cell) => kids(cell).map((p) => inlineText(kids(p))).join(' ').trim())
+    out.push(cells.join(' | '))
+  }
+}
+
 function docText(doc: PMNode): string {
   const out: string[] = []
   for (const b of kids(doc)) {
     if (isList(b)) listText(b, 0, out)
+    else if (b.type === 'table') tableText(b, out)
     else out.push(inlineText(kids(b)))
   }
   return out.join('\n').replace(/\s+$/, '')
@@ -78,9 +86,28 @@ function listHtml(list: PMNode): string {
   return `<${tag}${start}>${items.join('')}</${tag}>`
 }
 
+function tableHtml(table: PMNode): string {
+  const rows = kids(table)
+  if (!rows.length) return ''
+  const renderRow = (row: PMNode) =>
+    `<tr>${kids(row).map((cell) => {
+      const tag = cell.type === 'tableHeader' ? 'th' : 'td'
+      const inner = kids(cell).map((p) => inlineHtml(kids(p))).join(' ')
+      return `<${tag}>${inner}</${tag}>`
+    }).join('')}</tr>`
+  const hasHead = kids(rows[0]).some((c) => c.type === 'tableHeader')
+  if (hasHead) {
+    const head = `<thead>${renderRow(rows[0])}</thead>`
+    const body = rows.length > 1 ? `<tbody>${rows.slice(1).map(renderRow).join('')}</tbody>` : ''
+    return `<table>${head}${body}</table>`
+  }
+  return `<table><tbody>${rows.map(renderRow).join('')}</tbody></table>`
+}
+
 function docHtml(doc: PMNode): string {
   return kids(doc).map((b) => {
     if (isList(b)) return listHtml(b)
+    if (b.type === 'table') return tableHtml(b)
     // blank lines only separate paragraphs, and an empty heading is nothing
     const inner = inlineHtml(kids(b))
     if (!inner) return ''
@@ -92,11 +119,30 @@ function docHtml(doc: PMNode): string {
 const recordedWith = (app: string) => t('Recorded with {app}', { app })
 const siteName = new URL(projectWebsite).hostname
 
+export type ClipboardMeta = {
+  title?: string
+  startedAt?: number
+  attendees?: Array<{ name: string; email?: string | null }>
+}
+
 /** What goes on the clipboard for these notes: both formats, so the place pasted into takes the one it likes */
-export function toClipboard(md: string, includeCredit = false): { text: string; html: string } {
+export function toClipboard(md: string, includeCredit = false, meta?: ClipboardMeta): { text: string; html: string } {
   const doc = mdToDoc(md)
-  const text = docText(doc), html = docHtml(doc)
-  if (!includeCredit || !text.trim()) return { text, html }
+  let text = docText(doc), html = docHtml(doc)
+  if (!text.trim()) return { text, html }
+  if (meta) {
+    const title = meta.title?.replace(/\s+/g, ' ').trim() ?? ''
+    const when = meta.startedAt !== undefined ? new Date(meta.startedAt).toLocaleString(language(), { dateStyle: 'long', timeStyle: 'short' }) : ''
+    const people = meta.attendees?.map((a) => a.name.trim()).filter(Boolean) ?? []
+    const withLine = people.length ? t('With: {names}', { names: people.join(', ') }) : ''
+    const headText = [title, when, withLine].filter(Boolean).join('\n')
+    const headHtml = `${title ? `<h1>${esc(title)}</h1>` : ''}${when ? `<p>${esc(when)}</p>` : ''}${withLine ? `<p>${esc(withLine)}</p>` : ''}`
+    if (headText) {
+      text = `${headText}\n\n${text}`
+      html = `${headHtml}${html}`
+    }
+  }
+  if (!includeCredit) return { text, html }
   const link = `<a href="${projectWebsite}" style="color:inherit">Cakapp</a>`
   return {
     text: `${text}\n\n${recordedWith('Cakapp')} · ${siteName}`,

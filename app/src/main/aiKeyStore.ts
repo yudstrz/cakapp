@@ -74,9 +74,9 @@ export class AiKeyStore {
 
   private loadFromDisk(): StoredAiConfig {
     const defaultConfig: StoredAiConfig = {
-      mode: 'local',
+      mode: 'cloud',
       activeProvider: 'gemini',
-      sttMode: 'local',
+      sttMode: 'cloud',
       sttProvider: 'gemini',
       models: {
         local: 'Model Offline Lokal',
@@ -103,9 +103,9 @@ export class AiKeyStore {
         }
 
         const merged: StoredAiConfig = {
-          mode: parsed.mode === 'cloud' ? 'cloud' : 'local',
+          mode: parsed.mode === 'local' ? 'local' : 'cloud',
           activeProvider: normalizeCloudProvider(parsed.activeProvider),
-          sttMode: parsed.sttMode === 'cloud' ? 'cloud' : 'local',
+          sttMode: parsed.sttMode === 'local' ? 'local' : 'cloud',
           sttProvider: parsed.sttProvider === 'openai' ? 'openai' : 'gemini',
           models: {
             local: parsed.models?.local || defaultConfig.models.local,

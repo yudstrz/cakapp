@@ -1,0 +1,13 @@
+{
+  "name": "@cakapp/obsidian-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Obsidian plugin to bring Cakapp meetings into a vault as Markdown notes with playable audio and preserved properties.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

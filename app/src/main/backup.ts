@@ -2,6 +2,7 @@ import { migrateMeetingChats } from './library/store'
 import backupFormat from '../shared/backupFormat.json'
 import { backfillPeople, mergePeople } from './people'
 import { ownAddress } from '../shared/people'
+import { mergePreservedFrontmatter } from '../shared/frontmatter'
 import { fileNameFor, toMarkdownFile } from '../shared/exportNotes'
 import type { Store } from './store'
 import { constants, existsSync, statSync } from 'node:fs'
@@ -233,10 +234,15 @@ export async function importBackup(o: { db: DatabaseSync; meetingsDir: string; z
   }
 }
 
+const safeBackupSubdir = (name: string) => {
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim()
+  return clean.slice(0, 60).trim()
+}
+
 /** Continuously mirrors non-trashed active-account meetings as updated Markdown files in a chosen folder (Obsidian, Dropbox, Google Drive). */
 export function createMarkdownFolderSync(o: {
   dir: () => string | undefined
-  store: Pick<Store, 'meeting' | 'meetings' | 'notes' | 'segments'>
+  store: Pick<Store, 'meeting' | 'meetings' | 'notes' | 'segments'> & Partial<Pick<Store, 'foldersOf'>>
   userId: () => string | null
   includeCredit: () => boolean
   meetingsDir?: string
@@ -264,20 +270,28 @@ export function createMarkdownFolderSync(o: {
     }
 
     const base = fileNameFor(m.title, m.startedAt)
+    const folderList = o.store.foldersOf?.(id) ?? []
+    const subdir = folderList[0] ? safeBackupSubdir(folderList[0].name) : ''
+    const relOf = (fName: string) => (subdir ? `${subdir}/${fName}` : fName)
     const prev = written.get(id)
     let name = base
-    // Disambiguate when a different meeting already holds the same title+date filename.
-    if (prev !== base && existsSync(join(folder, base))) {
-      const heldByOther = [...written.entries()].some(([otherId, otherName]) => otherId !== id && otherName === base)
-      if (heldByOther) name = base.replace(/\.md$/, ` (${m.id.slice(0, 6)}).md`)
+    let relPath = relOf(name)
+    // Disambiguate when a different meeting already holds the same title+date path.
+    if (prev !== relPath && existsSync(join(folder, relPath))) {
+      const heldByOther = [...written.entries()].some(([otherId, otherRel]) => otherId !== id && otherRel === relPath)
+      if (heldByOther) {
+        name = base.replace(/\.md$/, ` (${m.id.slice(0, 6)}).md`)
+        relPath = relOf(name)
+      }
     }
 
-    await mkdir(folder, { recursive: true })
+    const target = join(folder, relPath)
+    await mkdir(dirname(target), { recursive: true })
     const audioLinks: Array<{ label: string; href: string }> = []
     if (o.includeAudio?.() && o.meetingsDir && m.state !== 'recording') {
       const srcDir = join(o.meetingsDir, m.id)
       if (existsSync(srcDir)) {
-        const audioDir = join(folder, 'audio')
+        const audioDir = join(dirname(target), 'audio')
         const stem = name.replace(/\.md$/i, '')
         const entries = (await readdir(srcDir).catch(() => [] as string[])).filter((f) => /^(me|them|audio)\.(ogg|m4a|wav|mp3|webm)$/i.test(f)).sort()
         if (entries.length) await mkdir(audioDir, { recursive: true })
@@ -293,13 +307,14 @@ export function createMarkdownFolderSync(o: {
         }
       }
     }
-    const md = toMarkdownFile(m, text, segs, o.includeCredit(), audioLinks)
-    const target = join(folder, name)
+    const rawMd = toMarkdownFile(m, text, segs, o.includeCredit(), audioLinks)
+    const existingMd = existsSync(target) ? await readFile(target, 'utf8').catch(() => '') : ''
+    const md = mergePreservedFrontmatter(rawMd, existingMd)
     const tmp = `${target}.tmp-${process.pid}`
     await writeFile(tmp, md, 'utf8')
     await rename(tmp, target)
-    if (prev && prev !== name) await rm(join(folder, prev), { force: true }).catch(() => {})
-    written.set(id, name)
+    if (prev && prev !== relPath) await rm(join(folder, prev), { force: true }).catch(() => {})
+    written.set(id, relPath)
   }
 
   const schedule = (id: string) => {

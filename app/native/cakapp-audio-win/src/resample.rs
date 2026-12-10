@@ -84,6 +84,52 @@ pub fn up3(input: &[f32]) -> Vec<f32> {
     out
 }
 
+/// Stateful linear resampler from any device sample rate (e.g. 16 kHz, 44.1 kHz) to 48 kHz mono.
+pub struct To48k {
+    src_rate: u32,
+    pos: f64,
+    prev: f32,
+    has_prev: bool,
+}
+
+impl To48k {
+    pub fn new(src_rate: u32) -> Self {
+        Self { src_rate: src_rate.max(1), pos: 0.0, prev: 0.0, has_prev: false }
+    }
+
+    pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.src_rate == 48_000 || input.is_empty() {
+            if let Some(&last) = input.last() {
+                self.prev = last;
+                self.has_prev = true;
+            }
+            return input.to_vec();
+        }
+        let step = self.src_rate as f64 / 48_000.0;
+        let est = ((input.len() as f64) / step).ceil() as usize + 2;
+        let mut out = Vec::with_capacity(est);
+        let first = if self.has_prev { self.prev } else { input[0] };
+        let len = input.len() as f64;
+        while self.pos < len {
+            let idx = self.pos.floor() as isize;
+            let frac = (self.pos - idx as f64) as f32;
+            let a = if idx < 0 { first } else { input[idx as usize] };
+            let b_idx = idx + 1;
+            let b = if b_idx < input.len() as isize {
+                if b_idx < 0 { first } else { input[b_idx as usize] }
+            } else {
+                input[input.len() - 1]
+            };
+            out.push(a + (b - a) * frac);
+            self.pos += step;
+        }
+        self.pos -= len;
+        self.prev = input[input.len() - 1];
+        self.has_prev = true;
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

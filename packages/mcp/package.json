@@ -1,0 +1,18 @@
+{
+  "name": "@cakapp/mcp",
+  "version": "1.0.0",
+  "description": "Zero-install npx MCP stdio bridge for Cakapp desktop (Claude Desktop, Cursor, and MCP clients).",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "cakapp-mcp": "./bin/cakapp-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

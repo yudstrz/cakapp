@@ -20,13 +20,19 @@ const EACH = 50
 
 /** a piece the answer can use and cite: a chunk of transcript (atMs: where it starts) or a meeting's notes (atMs null) */
 export type Item = { meetingId: string; title: string; startedAt: number; atMs: number | null; text: string; transcriptRange?: { startMs: number; endMs: number } }
-export type Retrieved = { kind: Kind; filters: Filters; items: Item[] }
+export type Retrieved = { kind: Kind; filters: Filters; items: Item[]; searched?: { meetingsChecked: number; terms: string[] } }
 
 /** words that say nothing about what to find (English and Indonesian) */
-const STOP = new Set(('what when where which while who whom whose why how did does doing done the and for about say said says tell told was were are is that this these those with from have has had having our ours my mine you your yours they them their there here been being will would could should can may might any all some also into just like then than out get got its his her hers she him one two from please give show list want need know meeting meetings call calls talk talked talking mention mentioned think thought anything something everything really very much many more most other others same such only own over under again further once ' +
+const STOP = new Set(('what when where which while who whom whose why how did does doing done the and for about say said says tell told was were are is that this these those with from have has had having our ours my mine you your yours they them their there here been being will would could should can may might any all some also into just like then than out get got its it us we he she me do so no to of in on at by an as or be go am if is up ' +
+  'his her hers him one two from please give show list want need know meeting meetings call calls talk talked talking mention mentioned think thought anything something everything really very much many more most other others same such only own over under again further once ' +
   'did not yes went going goes gone felt feel ' +
-  'apa apakah yang untuk buat dengan dan atau dari dalam pada ini itu saya aku kita kami mereka kamu anda dia nya rapat hari kemarin minggu pekan bulan tahun tadi baru sudah udah belum bisa dapat tolong coba jelaskan kasih tahu beri tentang mengenai soal bagaimana gimana kenapa mengapa siapa kapan mana dimana sebutkan daftar berikan ringkas rangkuman ringkasan notulen semua seluruh').split(' '))
+  'apa apakah yang untuk buat dengan dan atau dari dalam pada ini itu saya aku kita kami mereka kamu anda dia nya rapat hari kemarin minggu pekan bulan tahun tadi baru sudah udah belum bisa dapat tolong coba jelaskan kasih tahu beri tentang mengenai soal bagaimana gimana kenapa mengapa siapa kapan mana dimana sebutkan daftar berikan ringkas rangkuman ringkasan notulen semua seluruh bahas membahas dibahas bicarakan diskusikan di ke ya yg dg dr').split(' '))
 const wordsOf = (q: string) => [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))]
+const scanTermsOf = (q: string) => [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2 && !STOP.has(w)))]
+const hasTerm = (hay: string, term: string) => {
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(term.length < 4 ? `(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])` : `(?<![\\p{L}\\p{N}])${esc}`, 'iu').test(hay)
+}
 
 type Deps = { store: Pick<Store, 'meeting' | 'notes'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'> }
 
@@ -58,20 +64,53 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
     const hits = d.library.chunks(d.library.wordHits(wordsOf(filters.rest), undefined, EACH)).map((c) => c.meetingId)
     if (kept.length && (!hits.length || hits.some((id) => before.has(id)))) { meetings = kept; followed = true }
   }
-  const narrowed = !!o.scope || filters.from !== undefined || filters.people.length > 0 || followed
-  const ids = meetings.map((m) => m.id)
-  const byId = new Map(meetings.map((m) => [m.id, m]))
+  const queryWords = wordsOf(filters.rest)
+  const scanTerms = scanTermsOf(filters.rest)
+  const titleMatchIds = new Set(
+    scanTerms.length
+      ? meetings
+          .filter((m) => scanTerms.some((t) => hasTerm(m.title, t)))
+          .map((m) => m.id)
+      : [],
+  )
+  const narrowed = !!o.scope || filters.from !== undefined || filters.people.length > 0 || followed || titleMatchIds.size > 0
+  const orderedMeetings = titleMatchIds.size
+    ? [...meetings.filter((m) => titleMatchIds.has(m.id)), ...meetings.filter((m) => !titleMatchIds.has(m.id))]
+    : meetings
+  const ids = orderedMeetings.map((m) => m.id)
+  const byId = new Map(orderedMeetings.map((m) => [m.id, m]))
+  const searched = { meetingsChecked: orderedMeetings.length, terms: scanTerms }
   let kind = questionKind(question, filters)
   // how "it" went needs to know which meeting: with nothing narrowing them, search like any question
   if (kind === 'overview' && !narrowed) kind = 'find'
-  if (!meetings.length) return { kind, filters, items: [] }
+  if (!orderedMeetings.length) return { kind, filters, items: [], searched }
   d.indexer.ensure(ids)
 
   const lineAt = new Map<number, number>()
-  const words = d.library.wordHits(wordsOf(filters.rest), narrowed ? ids : undefined, 300, lineAt).slice(0, EACH)
+  const scopeIds = o.scope || filters.from !== undefined || filters.people.length > 0 || followed ? ids : undefined
+  const words = d.library.wordHits(queryWords, scopeIds, 300, lineAt).slice(0, EACH)
+  // Single-mention or substring/short-token fallback: catch topics mentioned once that FTS tokenization missed.
+  const directIds: number[] = []
+  if (scanTerms.length && words.length < 5) {
+    const seen = new Set(words)
+    for (const id of ids.slice(0, 40)) {
+      for (const chunk of d.library.chunksOf(id)) {
+        if (seen.has(chunk.id)) continue
+        if (scanTerms.some((term) => hasTerm(chunk.text, term))) {
+          seen.add(chunk.id)
+          directIds.push(chunk.id)
+        }
+      }
+      if (directIds.length >= EACH) break
+    }
+  }
+  const combinedWords = [...words, ...directIds].slice(0, EACH)
   const q = d.embedder.ready() ? await d.embedder.query(o.context ? `${o.context}\n${question}` : question) : undefined
-  const near = q ? d.indexer.vectors().top(q, EACH, narrowed ? new Set(ids) : undefined) : []
-  let ranked = d.library.chunks(fuse([words, near])).filter((c) => byId.has(c.meetingId))
+  const near = q ? d.indexer.vectors().top(q, EACH, scopeIds ? new Set(scopeIds) : undefined) : []
+  let ranked = d.library.chunks(fuse([combinedWords, near])).filter((c) => byId.has(c.meetingId))
+  if (titleMatchIds.size) {
+    ranked = [...ranked.filter((c) => titleMatchIds.has(c.meetingId)), ...ranked.filter((c) => !titleMatchIds.has(c.meetingId))]
+  }
   // questions about a speaker: their own words first
   if (filters.people.length) ranked = [...ranked.filter((c) => c.speakers.some((s) => filters.people.includes(s))), ...ranked.filter((c) => !c.speakers.some((s) => filters.people.includes(s)))]
   // narrowed to a few meetings and nothing matched the words: what was said in them
@@ -86,29 +125,28 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
   const notesOf = (id: string) => { const n = d.store.notes(id); return (n.enhanced?.trim() || n.mine.trim()).replace(/<\/?mine>/g, '') }
   if (kind === 'overview') {
     // a judgement of the whole meeting: its notes say what it came to, its best chunks how it was said
-    const order = [...new Set([...ranked.map((c) => c.meetingId), ...ids])].slice(0, OVERVIEW_MEETINGS)
+    const order = [...new Set([...(titleMatchIds.size ? [...titleMatchIds] : []), ...ranked.map((c) => c.meetingId), ...ids])].slice(0, OVERVIEW_MEETINGS)
     const items = order.flatMap((id): Item[] => {
       const m = byId.get(id)!, notes = notesOf(id)
       const best = ranked.filter((c) => c.meetingId === id)
       const chunks = [...best, ...d.library.chunksOf(id).filter((c) => !best.some((b) => b.id === c.id))].slice(0, OVERVIEW_CHUNKS)
       return [...(notes ? [{ meetingId: id, title: m.title, startedAt: m.startedAt, atMs: null, text: spelled(id, notes) }] : []), ...chunks.map(chunkItem)]
     })
-    return { kind, filters, items }
+    return { kind, filters, items, searched }
   }
   if (kind === 'find') {
     const items = ranked.slice(0, FIND_CHUNKS).map(chunkItem)
     // A prepared note or summary can match even when raw speech transcripts did not contain the exact words.
-    const queryWords = wordsOf(filters.rest)
-    const noteMatches = meetings
+    const noteMatches = orderedMeetings
       .filter((m) => !items.some((i) => i.meetingId === m.id))
       .map((m) => {
         const text = notesOf(m.id)
         if (!text) return null
         const hay = `${m.title} ${text}`.toLowerCase()
-        const score = queryWords.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0)
+        const score = scanTerms.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0)
         return { meeting: m, text, score }
       })
-      .filter((x): x is { meeting: typeof meetings[number]; text: string; score: number } => x !== null && (x.score > 0 || items.length === 0))
+      .filter((x): x is { meeting: typeof orderedMeetings[number]; text: string; score: number } => x !== null && (x.score > 0 || items.length === 0))
       .sort((a, b) => b.score - a.score)
 
     if (items.length === 0) {
@@ -121,7 +159,7 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
         items.push(...fallbackChunks.map(chunkItem))
       }
     } else if (o.scope) {
-      for (const m of meetings) {
+      for (const m of orderedMeetings) {
         if (items.some((i) => i.meetingId === m.id)) continue
         const text = notesOf(m.id)
         if (text) items.push({ meetingId: m.id, title: m.title, startedAt: m.startedAt, atMs: null, text: spelled(m.id, text) })
@@ -131,7 +169,7 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
         items.push({ meetingId: hit.meeting.id, title: hit.meeting.title, startedAt: hit.meeting.startedAt, atMs: null, text: spelled(hit.meeting.id, hit.text) })
       }
     }
-    return { kind, filters, items: items.slice(0, FIND_CHUNKS) }
+    return { kind, filters, items: items.slice(0, FIND_CHUNKS), searched }
   }
 
   // across: dated or narrowed, every matching meeting newest first; otherwise the best matches, or the latest
@@ -146,5 +184,5 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
     const c = ranked.find((x) => x.meetingId === id) ?? d.library.chunksOf(id)[0]
     return c ? chunkItem(c) : { meetingId: id, title: m.title, startedAt: m.startedAt, atMs: null, text: '' }
   }).filter((i) => i.text)
-  return { kind, filters, items }
+  return { kind, filters, items, searched }
 }

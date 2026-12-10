@@ -14,6 +14,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cakapp-audio"
+version = "0.1.0"
+dependencies = [
+ "audiopus_sys",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "cc"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -199,13 +208,4 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "cakapp-audio"
-version = "0.1.0"
-dependencies = [
- "audiopus_sys",
- "windows",
- "windows-core",
 ]

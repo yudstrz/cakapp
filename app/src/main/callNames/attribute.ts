@@ -50,7 +50,11 @@ function whoAt(s: CallSample, o: Opts): string | null {
   // evidence of a two-person call, so do not assign their speech to the one other roster entry.
   const speakerOutsideRoster = s.speaking.some((p) => !isMe(p, s, o) && !roster.has(nameKey(p)))
   // one other person in the call: the call's sound can only be them, whoever the app marks.
+  // Also handle early 1:1 Zoom calls when self-view is hidden so only the other person's tile appears (callCount === 2).
   // Never treat 2 visible video tiles in a larger call (callCount > 2) as 1:1 (#83).
+  if (people.length === 1 && !speakerOutsideRoster && s.callCount === 2 && !isMe(people[0], s, o)) {
+    return people[0]
+  }
   if (people.length === 2 && !speakerOutsideRoster && !(s.callCount && s.callCount > 2)) {
     const mine = people.filter((p) => isMe(p, s, o))
     if (mine.length === 1) return people.find((p) => !isMe(p, s, o))!

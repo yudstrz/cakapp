@@ -7,7 +7,7 @@ import type { Store } from './store'
  * Folders: named folders of meetings, from the sidebar, a note's menu and its header chip. Every change tells the
  * windows (changed), so the sidebar, a folder's page and an open note all follow.
  */
-export function hookFolders(d: { store: Store; changed: () => void; onFolderSync?: (id: string) => void }) {
+export function hookFolders(d: { store: Store; changed: () => void; onFolderSync?: (id: string) => void; onMarkdownFolderChanged?: (meetingIds?: string[]) => void }) {
   const { store } = d
   const folder = (id: unknown): id is string => isId(id) && !!store.folder(id)
   const meeting = (id: unknown): id is string => isId(id) && !!store.meeting(id)
@@ -44,9 +44,10 @@ export function hookFolders(d: { store: Store; changed: () => void; onFolderSync
     if (!folder(id) || !n?.trim()) return
     store.renameFolder(id, n); d.changed()
     d.onFolderSync?.(id)
+    d.onMarkdownFolderChanged?.()
   })
   // its meetings stay
-  ipcMain.handle('folders:delete', (_e, id: unknown) => { if (folder(id)) { store.deleteFolder(id); d.changed() } })
+  ipcMain.handle('folders:delete', (_e, id: unknown) => { if (folder(id)) { store.deleteFolder(id); d.changed(); d.onMarkdownFolderChanged?.() } })
   ipcMain.handle('folders:meeting-choices', (_e, id: unknown) => {
     if (!folder(id)) throw new Error('Folder unavailable')
     return store.folderMeetingChoices(id)
@@ -54,8 +55,9 @@ export function hookFolders(d: { store: Store; changed: () => void; onFolderSync
   ipcMain.handle('folders:add-many', (_e, id: unknown, ids: unknown) => {
     if (!folder(id) || !Array.isArray(ids) || !ids.every(isId) || !store.addMeetingsToFolder(id, ids)) return false
     d.changed()
+    d.onMarkdownFolderChanged?.(ids)
     return true
   })
-  ipcMain.handle('folders:add', (_e, id: unknown, meetingId: unknown) => { if (folder(id) && meeting(meetingId)) { store.addToFolder(id, meetingId); d.changed() } })
-  ipcMain.handle('folders:remove', (_e, id: unknown, meetingId: unknown) => { if (isId(id) && isId(meetingId)) { store.removeFromFolder(id, meetingId); d.changed() } })
+  ipcMain.handle('folders:add', (_e, id: unknown, meetingId: unknown) => { if (folder(id) && meeting(meetingId)) { store.addToFolder(id, meetingId); d.changed(); d.onMarkdownFolderChanged?.([meetingId]) } })
+  ipcMain.handle('folders:remove', (_e, id: unknown, meetingId: unknown) => { if (isId(id) && isId(meetingId)) { store.removeFromFolder(id, meetingId); d.changed(); d.onMarkdownFolderChanged?.([meetingId]) } })
 }
