@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Menu } from '@base-ui/react/menu'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { Logo as CornerMark } from './Logo'
 import { ActionTooltipPopup } from './ActionTooltipPopup'
-import { Keyboard, Megaphone, MessageCircle, RotateCw, SidebarSettings as Settings, Trash2 } from './Icons'
+import { CircleHelp, Keyboard, Megaphone, MessageCircle, RotateCw } from './Icons'
 import type { UpdateStatus } from '../../../shared/types'
 import { dirOf, language, t } from '../../../shared/i18n'
 import { keys } from '../keys'
@@ -23,7 +22,7 @@ function saveVersion(key: string, version: string | null) {
   } catch { /* still remembered for this session */ }
 }
 
-export function CornerMenu({ visible, section, recording, go, shortcuts }: { visible: boolean; section: string; recording: boolean; go(route: string): void; shortcuts(): void }) {
+export function CornerMenu({ visible, recording, shortcuts }: { visible: boolean; recording: boolean; shortcuts(): void }) {
   const [{ status, downloaded }, setUpdate] = useState<{ status?: UpdateStatus; downloaded?: string | null }>({})
   const [seen, setSeen] = useState(() => readVersion(seenKey))
   const [open, setOpen] = useState(false)
@@ -32,7 +31,7 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
   const [failed, setFailed] = useState(false)
   const restarting = useRef(false)
   const button = useRef<HTMLButtonElement>(null)
-  const destination = useRef<'shortcuts' | 'settings' | 'trash' | null>(null)
+  const destination = useRef<'shortcuts' | null>(null)
   // A native shortcut or a narrow resize can hide the trigger while its portalled menu is open.
   useEffect(() => { if (!visible) setOpen(false) }, [visible])
   useEffect(() => {
@@ -88,15 +87,13 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
     destination.current = null
     // Finish the menu's focus lifecycle before the destination can accept input.
     button.current?.focus({ preventScroll: true })
-    if (next === 'shortcuts') shortcuts()
-    else go('/' + next)
+    shortcuts()
   }
   const labels = {
     news: t("What's new"), github: t('Star us on GitHub'),
-    shortcuts: t('Keyboard shortcuts'), feedback: t('Send feedback'), settings: t('Settings'), trash: t('Trash'),
+    shortcuts: t('Keyboard shortcuts'), feedback: t('Send feedback'),
   }
-  const glyphs = { news: Megaphone, shortcuts: Keyboard, feedback: MessageCircle, settings: Settings, trash: Trash2 }
-  const shortcutKeys = { shortcuts: '⌘/', settings: '⌘,', trash: '⌘3' }
+  const glyphs = { news: Megaphone, shortcuts: Keyboard, feedback: MessageCircle }
   const rowDot = <span className="corner-row-dot" aria-hidden="true" />
   return <DirectionProvider direction={dirOf(language())}>
     <div className="workspace-corner">
@@ -107,12 +104,12 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
       }}>
         <Tooltip.Root disabled={open}>
           <Menu.Trigger ref={button} data-testid="corner-menu-button" className="workspace-icon ghost-btn corner-trigger no-drag"
-            aria-label={t('Help and settings')} aria-description={showRestart ? t('Update ready') : undefined}
+            aria-label={t('Help')} aria-description={showRestart ? t('Update ready') : undefined}
             render={<Tooltip.Trigger delay={180} />}>
-            <span aria-hidden="true"><CornerMark size={18} className="corner-brand" /></span>
+            <CircleHelp size={17} aria-hidden="true" />
             {showRestart && <span className="corner-badge" data-testid="corner-notice-dot" aria-hidden="true" />}
           </Menu.Trigger>
-          <ActionTooltipPopup label={t('Help and settings')} align="start" />
+          <ActionTooltipPopup label={t('Help')} align="start" />
         </Tooltip.Root>
         <Menu.Portal>
           <Menu.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={8} positionMethod="fixed" className="corner-position">
@@ -124,10 +121,9 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
               {cornerRows.map(id => {
                 const Icon = id === 'github' ? null : glyphs[id]
                 const icon = Icon ? <Icon size={15} aria-hidden="true" /> : <span className={'corner-mark ' + id} aria-hidden="true" />
-                if (id === 'settings' || id === 'trash' || id === 'shortcuts') {
-                  return <Menu.Item key={id} label={labels[id]} data-testid={id === 'settings' ? 'settings-open' : id === 'trash' ? 'nav-trash' : 'corner-shortcuts'}
-                    aria-current={section === '/' + id ? 'page' : undefined} onClick={() => { destination.current = id; setOpen(false) }}>
-                    {icon}<span>{labels[id]}</span><kbd>{keys(shortcutKeys[id])}</kbd>
+                if (id === 'shortcuts') {
+                  return <Menu.Item key={id} label={labels[id]} data-testid="corner-shortcuts" onClick={() => { destination.current = id; setOpen(false) }}>
+                    {icon}<span>{labels[id]}</span><kbd>{keys('⌘/')}</kbd>
                   </Menu.Item>
                 }
                 const unreadNews = id === 'news' && unread

@@ -7,7 +7,7 @@ type PeekMode = 'edge' | 'button' | 'keyboard'
 /** A peek never changes the window's docked sidebar setting or the width of the page. */
 export function useSidebarPeek(collapsed: boolean, route: string) {
   const [mode, setMode] = useState<PeekMode | null>(null)
-  const panel = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
   const pointerMotion = useRef(false)

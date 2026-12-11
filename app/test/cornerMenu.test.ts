@@ -7,7 +7,7 @@ import type { UpdateStatus } from '../src/shared/types'
 
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: vi.fn(), useRef: vi.fn(), useEffect: vi.fn() }))
 const ready: UpdateStatus = { version: '0.3.9', next: '0.3.10', state: 'ready', available: true, on: true }
-const off = vi.fn(), restart = vi.fn(), go = vi.fn(), shortcuts = vi.fn()
+const off = vi.fn(), restart = vi.fn(), shortcuts = vi.fn()
 let notify: (s: UpdateStatus) => void, initial: (s: UpdateStatus) => void
 let values: unknown[], cursor: number, tree: ReactNode
 function nodes(node: ReactNode): ReactElement<Record<string, any>>[] {
@@ -17,7 +17,7 @@ function nodes(node: ReactNode): ReactElement<Record<string, any>>[] {
 }
 function render(recording = false, visible = true) {
   cursor = 0
-  tree = CornerMenu({ visible, section: '/settings', recording, go, shortcuts })
+  tree = CornerMenu({ visible, recording, shortcuts })
 }
 const props = (id: string) => nodes(tree).find(n => n.props['data-testid'] === id)?.props
 const root = () => nodes(tree).find(n => n.type === Menu.Root)!.props
@@ -43,11 +43,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-it('uses the approved six rows and appends the downloaded version nearest the corner button', () => {
+it('uses the four help rows and appends the downloaded version nearest the corner button', () => {
   mount(); notify(ready); render()
-  expect(cornerRows).toEqual(['news','github','shortcuts','feedback','settings','trash'])
+  expect(cornerRows).toEqual(['news','github','shortcuts','feedback'])
   const items = nodes(tree).filter(n => n.type === Menu.Item || n.type === Menu.LinkItem)
-  expect(items.slice(0,-1).map(n => n.props.label)).toEqual(["What's new",'Star us on GitHub','Keyboard shortcuts','Send feedback','Settings','Trash'])
+  expect(items.slice(0,-1).map(n => n.props.label)).toEqual(["What's new",'Star us on GitHub','Keyboard shortcuts','Send feedback'])
   expect(items.at(-1)?.props['data-testid']).toBe('update-restart')
   expect(JSON.stringify(tree)).toContain('Restart to update · 0.3.10')
   const links = items.filter(n => n.type === Menu.LinkItem)
@@ -56,26 +56,23 @@ it('uses the approved six rows and appends the downloaded version nearest the co
     expect(trailing.map(node => isValidElement<{ className: string }>(node) ? node.props.className : node))
       .toEqual(link.props.href === cornerLinks.news ? ['corner-row-dot'] : [])
   }
-  expect(nodes(tree).filter(n => n.type === 'kbd').map(n => n.props.children)).toEqual(['⌘/', '⌘,', '⌘3'])
+  expect(nodes(tree).filter(n => n.type === 'kbd').map(n => n.props.children)).toEqual(['⌘/'])
   expect(links.map(n => n.props.href)).toEqual([
     'https://github.com/yudstrz/cakapp/releases', 'https://github.com/yudstrz/cakapp',
     'https://github.com/yudstrz/cakapp/issues/new',
   ])
-  expect(props('settings-open')!['aria-current']).toBe('page')
   const focus = vi.fn()
   props('corner-menu-button')!.ref.current = { focus }
-  for (const [i, item] of ['settings-open', 'nav-trash', 'corner-shortcuts'].entries()) {
-    root().onOpenChange(true); render()
-    props(item)!.onClick(); render()
-    expect(root().open).toBe(false)
-    expect(props('corner-menu')!.finalFocus).toBe(false)
-    root().onOpenChangeComplete(true)
-    expect(focus).toHaveBeenCalledTimes(i)
-    root().onOpenChangeComplete(false)
-    root().onOpenChangeComplete(false)
-    expect(focus).toHaveBeenCalledTimes(i + 1)
-  }
-  expect(go.mock.calls).toEqual([['/settings'],['/trash']]); expect(shortcuts).toHaveBeenCalledOnce()
+  root().onOpenChange(true); render()
+  props('corner-shortcuts')!.onClick(); render()
+  expect(root().open).toBe(false)
+  expect(props('corner-menu')!.finalFocus).toBe(false)
+  root().onOpenChangeComplete(true)
+  expect(focus).not.toHaveBeenCalled()
+  root().onOpenChangeComplete(false)
+  root().onOpenChangeComplete(false)
+  expect(focus).toHaveBeenCalledTimes(1)
+  expect(shortcuts).toHaveBeenCalledOnce()
 })
 
 it('closes the menu with its sidebar and keeps a ready update on the corner trigger', () => {
