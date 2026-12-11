@@ -54,11 +54,13 @@ export async function hookUpdates(d: { file: string; available: boolean; recordi
   let runningVersion = app.getVersion()
   let state: UpdateStatus['state'] = 'idle'
   let next: string | undefined, dismissedVersion: string | undefined
+  let percent: number | undefined
   const status = (): UpdateStatus => {
     const on = autoUpdateOn(loadSettings(d.file))
-    return { version: runningVersion, available: d.available || !!d.fake, on, state, next, dismissed: !!next && next === dismissedVersion }
+    return { version: runningVersion, available: d.available || !!d.fake, on, state, next, dismissed: !!next && next === dismissedVersion, percent: state === 'downloading' ? percent : undefined }
   }
   const set = (s: UpdateStatus['state'], version?: string) => {
+    if (s !== state) percent = undefined
     state = s
     if (version) next = version
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updates:status', status())
@@ -139,6 +141,12 @@ export async function hookUpdates(d: { file: string; available: boolean; recordi
   updater.on('update-available', (info) => {
     pendingReadyVersion = undefined
     set('downloading', info.version)
+  })
+  updater.on('download-progress', (p) => {
+    const rounded = Math.floor(p.percent)
+    if (state !== 'downloading' || rounded === percent) return
+    percent = rounded
+    set('downloading')
   })
   updater.on('update-downloaded', (info) => {
     pendingReadyVersion = undefined

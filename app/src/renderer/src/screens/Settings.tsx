@@ -871,7 +871,11 @@ function Updates() {
         <div className="settings-row">
           <div className="settings-row-copy" aria-live="polite">
             <p data-testid="updates-version" className="settings-label">{t('Version {version}', { version: status?.version ?? '' })}</p>
-            {said && <p data-testid="updates-state" data-state={status?.state} className="settings-description">{said}</p>}
+            {said && <p data-testid="updates-state" data-state={status?.state} className="settings-description">{said}{status?.state === 'downloading' && status.percent !== undefined && <span aria-hidden="true"> {status.percent}%</span>}</p>}
+            {status?.state === 'downloading' && status.percent !== undefined &&
+              <div data-testid="updates-progress" className="notes-download-progress" role="progressbar" aria-label={said} aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.percent}>
+                <span style={{ width: `${status.percent}%` }} />
+              </div>}
             {blocked && <p className="settings-description">{t('You can restart once the recording stops.')}</p>}
           </div>
           {status?.state === 'ready' &&
