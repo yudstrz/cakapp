@@ -25,6 +25,7 @@ vi.mock('electron', () => ({
     getBounds() { return { ...this.bounds } }
     setBounds(bounds: any) { this.bounds = bounds }
     setIgnoreMouseEvents = vi.fn()
+    setAlwaysOnTop = vi.fn()
     isDestroyed() { return this.dead }
     isVisible() { return false }
     on(name: string, fn: () => void) { this.listeners.set(name, fn) }
@@ -83,7 +84,7 @@ describe('floating recorder placement', () => {
     expect(win.options.width).toBeGreaterThanOrEqual(340)
     expect(win.options.height).toBeGreaterThanOrEqual(446)
     expect(win.setIgnoreMouseEvents).toHaveBeenCalledWith(true, { forward: true })
-    expect(widget.snapshot().bounds).toMatchObject({ width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toMatchObject({ width: 81, height: 42 })
   })
   it('uses a tool window on Windows without taking focus', async () => {
     const { createWidget } = await import('../src/main/widget')
@@ -133,7 +134,7 @@ describe('floating recorder placement', () => {
     expect(chosen).toEqual({ ...before, x: before.x - 100, y: before.y + 10 })
     expect(win.getBounds()).toEqual({ ...frame, x: frame.x - 100, y: frame.y + 10 })
     send('widget:size', 118, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x + 9, width: 118 })
+    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x - 37, width: 118 })
     const resized = widget.snapshot().bounds
     state.stop!({ id: 'meeting' })
     state.start!({ id: 'next', title: 'Next meeting', startedAt: 1 })
@@ -189,7 +190,7 @@ describe('floating recorder placement', () => {
     send('widget:pressed', true); send('widget:size', 134, 42)
     expect(widget.snapshot().bounds).toEqual(before)
     send('widget:pressed', false); send('widget:size', 134, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x - 7, width: 134 })
+    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x - 53, width: 134 })
   })
   it('restores the normal card after dragging during opening, dropping, closing and reopening', async () => {
     const { widgetLayout, widgetExpanded, WidgetIntent } = await import('../src/shared/widgetMorph')
@@ -227,11 +228,11 @@ describe('floating recorder placement', () => {
   })
   it('turns inward at both screen edges without changing the pill anchor', () => {
     send('widget:drag', 9999, 9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: 1073, y: 758, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: 1119, y: 758, width: 81, height: 42 })
     expect(win.getBounds().x + win.getBounds().width).toBe(1200)
     expect(win.getBounds().y + win.getBounds().height).toBe(800)
     send('widget:drag', -9999, -9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 81, height: 42 })
     expect(win.getBounds()).toMatchObject({ x: -1000, y: -200 })
   })
   it('refits after display changes and removes its display listeners on stop', () => {

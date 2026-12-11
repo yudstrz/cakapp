@@ -120,7 +120,7 @@ it('reveals the focused action and clears overlapping metadata even when the foc
   expect(swap?.[1]).toContain('.workspace-nav:is(:focus-visible:not([data-quiet-focus]),[data-focus-ring])')
   expect(swap?.[1]).toContain('.workspace-folder-more:is(:focus,[aria-expanded=true])')
   expect(swap?.[2]).toContain('--more-opacity:1;--count-visibility:hidden;')
-  expect(workspace).toContain('.workspace-folder-item small { width:28px;')
+  expect(workspace).toContain('.workspace-folder-item small { flex:none;font-size:10px;color:var(--muted);visibility:var(--count-visibility,visible);pointer-events:none; }')
   expect(workspace).toContain('.workspace-folder-header:is(:hover,:focus-within,[data-empty=true]) .workspace-folder-new { opacity:1; }')
   expect(workspace).toMatch(/\.meeting-delete:focus \{ opacity:1;/)
   expect(workspace).toMatch(/\.row-swap-actions:focus-within[^{]* \.row-swap-actions \{ opacity:1;pointer-events:auto;/)

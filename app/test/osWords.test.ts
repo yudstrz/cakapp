@@ -41,7 +41,7 @@ describe('Mac text', () => {
     '{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.',
   ]
   it('uses Mac wording only for Mac-specific features', () => {
-    expect(keys.filter((k) => /\bMac\b/.test(k))).toEqual(MAC)
+    expect(keys.filter((k) => /\bMac\b/.test(k))).toEqual([...MAC].sort())
   })
   it('keeps the ⌘, menu bar, Finder and System Settings words', () => {
     for (const k of ['Ask Cakapp (⌘J)', 'Menu bar and Dock', 'Menu bar only', 'Dock only', 'Show in Finder', 'Open System Settings', 'Turn it on in System Settings'])

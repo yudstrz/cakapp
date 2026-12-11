@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +6,8 @@ import { finishedParts, hookReadAhead, readAheadAllowed, readInSteps, readAheadT
 import { enhancePrompt, summaryHead, summaryPrompt, transcriptText, type Llm } from '../src/main/notes/enhance'
 import { createQueue } from '../src/main/notes/queue'
 import { createNotesModel } from '../src/main/notes/model'
+
+vi.mock('../src/main/cloudAi', () => ({ isCloudAiAvailable: () => false, createCloudLlm: vi.fn() }))
 import type { Engine } from '../src/main/engine'
 import { openStore, type Meeting, type Segment, type Store } from '../src/main/store'
 

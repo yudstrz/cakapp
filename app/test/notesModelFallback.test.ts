@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createNotesModel } from '../src/main/notes/model'
 import { GraphicsGaveUpError, type Engine } from '../src/main/engine'
 
+vi.mock('../src/main/cloudAi', () => ({ isCloudAiAvailable: () => false, createCloudLlm: vi.fn() }))
+
 /** an engine whose graphics card gives up the first `fails` times a step is tried */
 function rig(o: { loadFails?: number; chatFails?: number; chatError?: Error }) {
   let loadFails = o.loadFails ?? 0, chatFails = o.chatFails ?? 0

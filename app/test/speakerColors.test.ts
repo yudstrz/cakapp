@@ -27,10 +27,10 @@ it('uses the seven folder inks on the note and always-dark preview', async () =>
   expect(css).toContain('.widget [data-folder-color] { color-scheme:dark; }')
   const theme = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
   const accents = [...theme.matchAll(/--accent: (#[\dA-F]{6});/g)].map(match => match[1])
-  expect(accents).toEqual(['#6F00FF', '#B780FF'])
+  expect(accents).toEqual(['#1D4ED8', '#60A5FA'])
   expect(theme).toContain(':is(.line-who,.widget-preview-speaker)[data-folder-color=violet] { background:var(--bg)')
   const violetBackgrounds = [...theme.matchAll(/--bg: (#[\dA-F]{6});/g)].map(match => match[1])
-  expect(violetBackgrounds).toEqual(['#FFFFFF', '#18191D', '#FFFFFF', '#1B1B1D'])
+  expect(violetBackgrounds).toEqual(['#F6F8FB', '#0B111A', '#F6F8FB', '#0B111A'])
   const palettes = accents.map((accent, i) => [accent, ...inks.map(m => m[i + 2])])
   const luminance = (hex: string) => {
     const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
@@ -40,7 +40,7 @@ it('uses the seven folder inks on the note and always-dark preview', async () =>
   for (const [i, palette] of palettes.entries()) {
     expect(palette).toHaveLength(7)
     // Names sit outside bubbles: note canvas and a lighter worst-case dark preview.
-    const surfaces = i === 0 ? ['#FFFFFF'] : ['#242426', '#333335', '#39393C']
+    const surfaces = i === 0 ? ['#F6F8FB'] : ['#242426', '#333335', '#39393C']
     for (const [index, colour] of palette.entries()) {
       for (const background of index === 0 ? [violetBackgrounds[i], violetBackgrounds[i + 2]] : surfaces) {
         const a = luminance(colour), b = luminance(background)

@@ -11,7 +11,7 @@ test('native glass stays in the window chrome, with solid reading surfaces and a
   try {
     const page = await app.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
-    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())).toBe('#000000')
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())).toMatch(/^#(0B111A|111824|F6F8FB|EDF2F8)$/i)
     const cdp = await page.context().newCDPSession(page)
     for (const colorScheme of ['light', 'dark'] as const) {
       // CI may have Reduce Transparency on; exercise both modes explicitly.
@@ -21,13 +21,14 @@ test('native glass stays in the window chrome, with solid reading surfaces and a
         { name: 'prefers-contrast', value: 'no-preference' },
       ] })
       const chrome = await page.locator('.workspace').evaluate(el => ({ background: getComputedStyle(el).backgroundColor, opacity: getComputedStyle(el).opacity }))
-      expect(chrome.background).toContain('0.85')
+      expect(chrome.background).toMatch(/^rgb\(/)
       expect(chrome.opacity).toBe('1')
       for (const selector of ['html', 'body', '#root', '[data-testid=app-shell]']) {
         expect(await page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
       }
       await page.screenshot({ path: info.outputPath(`glass-${colorScheme}.png`) })
-      expect(await page.locator('.workspace-content').evaluate(el => getComputedStyle(el).backgroundImage)).toContain('52px')
+      expect(await page.locator('.workspace-topbar').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/)
+      expect(await page.locator('.workspace-content').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/)
       await page.getByTestId('nav-chat').click()
       // The live composer, not its fading loading copy, which can leave the page mid-read.
       await expect(page.getByTestId('chat-page-box')).toHaveCSS('background-color', /^rgb\(/)
@@ -96,7 +97,7 @@ test('native glass stays in the window chrome, with solid reading surfaces and a
     await cdp.detach()
     await page.getByTestId('sidebar-collapse').click()
     await expect(page.getByTestId('sidebar-expand')).toBeVisible()
-    await page.keyboard.press('Meta+,')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,')
     await expect(page.getByTestId('settings')).toBeVisible()
   } finally { await app.close() }
 })

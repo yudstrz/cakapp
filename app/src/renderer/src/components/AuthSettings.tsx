@@ -45,9 +45,26 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
     return () => { active = false; off(); window.removeEventListener('focus', onFocus) }
   }, [onDone])
 
+  const authErrorMessage = (code: string): string => {
+    switch (code) {
+      case 'auth-not-configured': return t('auth-not-configured')
+      case 'auth-secure-storage-unavailable': return t('auth-secure-storage-unavailable')
+      case 'auth-invalid-input': return t('auth-invalid-input')
+      case 'auth-invalid-credentials': return t('auth-invalid-credentials')
+      case 'auth-email-registered': return t('auth-email-registered')
+      case 'auth-password-policy': return t('auth-password-policy')
+      case 'auth-email-invalid': return t('auth-email-invalid')
+      case 'auth-rate-limit': return t('auth-rate-limit')
+      case 'auth-email-unconfirmed': return t('auth-email-unconfirmed')
+      case 'auth-oauth-callback-failed': return t('auth-oauth-callback-failed')
+      case 'auth-generic-error': return t('auth-generic-error')
+      default: return t(code)
+    }
+  }
+
   const finish = (result: Awaited<ReturnType<typeof window.cakapp.auth.signIn>>) => {
     setError('')
-    if (!result.ok) { setMessage(''); setError(t(result.error)); return }
+    if (!result.ok) { setMessage(''); setError(authErrorMessage(result.error)); return }
     setState(result.state)
     window.dispatchEvent(new CustomEvent('cakapp:auth-changed', { detail: result.state }))
     setPassword('')
@@ -55,7 +72,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
       result.message === 'check-email'
         ? t('auth-check-email')
         : result.message === 'browser-opened'
-          ? 'Browser dibuka. Selesaikan login di browser, lalu klik Buka Cakapp Desktop jika belum kembali otomatis.'
+          ? t('Browser opened. Finish signing in there, then click Open Cakapp Desktop if it does not return automatically.')
           : ''
     )
     if (result.state.user) onDone?.()
@@ -162,7 +179,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
 
             {(!state.configured || !state.secureStorage) && (
               <p role="status" className="settings-description auth-warning">
-                {t(!state.configured ? 'auth-not-configured' : 'auth-secure-storage-unavailable')}
+                {!state.configured ? t('auth-not-configured') : t('auth-secure-storage-unavailable')}
               </p>
             )}
 
@@ -226,7 +243,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
                 type="submit"
                 disabled={busy || !state.configured || !state.secureStorage}
               >
-                {busy ? t('auth-working') : t(register ? 'auth-create-account' : 'auth-sign-in')}
+                {busy ? t('auth-working') : register ? t('auth-create-account') : t('auth-sign-in')}
               </button>
             </form>
 
@@ -247,7 +264,7 @@ export function AuthSettings({ onDone, compact }: { onDone?: () => void; compact
                   disabled={busy || !state.configured || !state.secureStorage}
                   onClick={() => void browser()}
                 >
-                  Masuk lewat Browser
+                  {t('Sign in via browser')}
                 </button>}
               </div>
             )}

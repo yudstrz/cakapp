@@ -21,7 +21,8 @@ it('uses plain page titles and always reserves both history controls', () => {
     expect(heading(route)).toContain(`>${label}</span>`)
     expect(heading(route)).toContain('data-testid="nav-back"')
     expect(heading(route)).toContain('data-testid="nav-forward"')
-    expect((heading(route).match(/<svg/g) ?? []).length).toBe(2)
+    expect(heading(route)).toContain('data-testid="corner-menu-button"')
+    expect((heading(route).match(/<svg/g) ?? []).length).toBe(3)
     expect(heading(route)).not.toContain('data-icon="House"')
   }
 })
@@ -31,15 +32,12 @@ it('a saved chat is still under Ask', () => {
   expect(heading('/chat/abc-1')).not.toContain('data-icon="AskBubble"')
 })
 
-it('keeps the flexible breadcrumb draggable and only its buttons non-draggable', () => {
+it('keeps the topbar draggable and its left and right control groups non-draggable', () => {
   for (const route of ['', '/note/a', '/settings']) {
     const html = heading(route)
-    expect(html).toContain('class="workspace-breadcrumb drag"')
-    const breadcrumb = html.match(/<div class="workspace-breadcrumb[^\"]*">([\s\S]*?)<\/div>/)![1]
-    const controls = [...breadcrumb.matchAll(/<button\b[^>]*>/g)]
-    expect(controls).toHaveLength(2)
-    for (const [button] of controls) expect(button).toMatch(/class="[^"]*\bno-drag\b/)
-    expect(breadcrumb.match(/no-drag/g)).toHaveLength(controls.length)
+    expect(html).toContain('class="workspace-topbar drag"')
+    expect(html).toContain('class="workspace-topbar-left no-drag"')
+    expect(html).toContain('class="workspace-topbar-right no-drag"')
   }
 })
 

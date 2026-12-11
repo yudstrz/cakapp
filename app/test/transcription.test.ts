@@ -7,6 +7,8 @@ import { liveSilentMs, hookTranscription, transcribeRecorded, settleTranscriptio
 import type { Spoken } from '../src/shared/spoken'
 import type { TranscriptPartial } from '../src/shared/types'
 import { openStore, type Meeting, type Store } from '../src/main/store'
+import { aiKeyStore } from '../src/main/aiKeyStore'
+import * as cloudAi from '../src/main/cloudAi'
 import type { Line } from '../src/main/asr/transcribe'
 import type { Chunk } from '../src/main/asr/chunker'
 
@@ -36,7 +38,13 @@ function fakeProc() {
 }
 
 let store: Store
-beforeEach(() => { store = openStore(':memory:') })
+beforeEach(() => {
+  store = openStore(':memory:')
+  ;(aiKeyStore as unknown as { configPath: string }).configPath = ':memory:'
+  aiKeyStore.setMode('local')
+  aiKeyStore.setSttMode('local')
+  vi.spyOn(cloudAi, 'callVercelAiTranscribe').mockRejectedValue(new Error('offline'))
+})
 const meeting = (source?: string): Meeting => store.createMeeting({ source, title: 't', startedAt: 1, endedAt: null, eventId: null, app: null, attendees: [], state: 'recording' })
 const says = (c: Chunk): Line[] => [{ track: c.track, startMs: c.startMs, endMs: c.startMs + 1000, text: `${c.track} said it at ${c.startMs}` }]
 

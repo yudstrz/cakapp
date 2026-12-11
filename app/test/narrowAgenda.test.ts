@@ -9,21 +9,16 @@ it('scrolls the agenda header and events together within the narrow grid row', (
   expect(narrow).toMatch(/\.agenda-scroll\s*\{[^}]*overflow:\s*visible/)
 })
 
-it('gives the hidden track back to the meeting list on either side of the stacking breakpoint', () => {
-  expect(css).toContain('grid-template-columns:minmax(0,1fr) var(--agenda-track)')
-  expect(css).toMatch(/@container \(max-width:520px\) \{ \.native-home \{[^}]*grid-template-rows:minmax\(0,1fr\) var\(--agenda-track\)/)
-  expect(css).toContain('.native-home[data-agenda-open=false] { --agenda-track:0px; }')
+it('slides the agenda overlay out of the way when closed while keeping the library full width', () => {
+  expect(css).toContain('.native-home[data-agenda-open=false] .home-agenda-panel { transform:translateX(100%);opacity:0;pointer-events:none; }')
+  expect(css).toContain('.workspace:dir(rtl) .native-home[data-agenda-open=false] .home-agenda-panel { transform:translateX(-100%); }')
 })
 
-it('keeps laptop windows full width and caps the hover area in the Home, folder and Trash columns', () => {
-  const maxWidth = Number(css.match(/--meeting-list-max-width:(\d+)px/)?.[1])
-  const sidebar = Number(css.match(/\.workspace-sidebar,\.workspace-sidebar-gap \{ width:(\d+)px/)?.[1])
-  const collapsed = Number(css.match(/\.sidebar-collapsed \.workspace-sidebar-gap \{ width:(\d+)px/)?.[1])
-  const laptop = Number(css.match(/@media \(width > (\d+)px\) \{\s*:is\(\.native-home,\.native-folder\)>\.native-library>\*/)?.[1])
-  expect([laptop, sidebar, collapsed, maxWidth]).toEqual([1728, 208, 0, 1520])
-  expect(laptop - sidebar).toBe(maxWidth)
-  expect(laptop - collapsed).toBe(1728)
-  // The row's hover background extends 8px past the heading at each edge.
-  expect(css).toMatch(/\.native-meeting-row \{[^}]*margin-inline:-8px/)
-  expect(css).toMatch(/:is\(\.native-home,\.native-folder\)>\.native-library>\* \{[^}]*inline-size:min\(100%,calc\(var\(--meeting-list-max-width\) - 16px\)\);margin-inline:auto;/)
+it('sizes the 236px collapsible left rail and centers reading content cleanly', () => {
+  const rail = Number(css.match(/--rail-width:(\d+)px/)?.[1])
+  const contentMax = Number(css.match(/\.native-library>\* \{ max-width:(\d+)px;margin-inline:auto; \}/)?.[1])
+  expect(rail).toBe(236)
+  expect(contentMax).toBe(820)
+  expect(css).toContain('.workspace.sidebar-collapsed { grid-template-columns:0 minmax(0,1fr); }')
+  expect(css).toContain('.native-meeting-row { position:relative;display:grid;grid-template-columns:minmax(0,1fr) max-content;')
 })

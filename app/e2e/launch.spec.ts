@@ -32,11 +32,9 @@ test('@everywhere shows the Cakapp mark at launch and on the sidebar menu button
 
     await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
     await expect(launch).toHaveCount(0)
-    // the menu sits beside the navigation landmark, not inside it
+    // the help menu sits in the topbar right with the ? icon
     const button = page.getByTestId('corner-menu-button')
     await expect(button).toBeVisible()
-    const cornerMark = button.locator('svg path')
-    await expect(cornerMark).toBeVisible()
-    await expect(cornerMark.first()).toHaveAttribute('d', C_ARC)
+    await expect(button.locator('svg')).toHaveAttribute('data-icon', 'CircleHelp')
   } finally { await app.close() }
 })

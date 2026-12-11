@@ -122,10 +122,6 @@ it.each(['ltr', 'rtl'])('peeks after a 100ms dwell within the leading 16px below
     vi.runAllTimers()
     expect(panel().inert).toBe(true)
   }
-  const bar = () => find(render(), 'workspace-window-bar').props
-  bar().onPointerEnter()
-  vi.runAllTimers()
-  expect(panel().inert).toBe(true)
   content().onPointerMoveCapture(pointer)
   vi.advanceTimersByTime(75)
   content().onPointerMoveCapture({ ...pointer, clientX: dir === 'rtl' ? 704 : 15 })
@@ -197,7 +193,6 @@ it.each([
   expect(props('workspace-sidebar').inert).toBe(false)
 
   // Cross the native title bar beyond the 124px window bar before entering the moving panel.
-  props('workspace-window-bar').onPointerLeave()
   move(150, 47)
   vi.advanceTimersByTime(crossing)
   expect(props('workspace-sidebar').inert).toBe(false)
@@ -241,11 +236,8 @@ it.each(['edge', 'button'])('keeps a %s peek open across the titlebar and docks 
   else find(render(), 'workspace-content').props.onPointerMoveCapture({ ...mouse, target: { closest: () => null }, clientX: 12, clientY: 200 })
   vi.runAllTimers()
   panel().props.onPointerLeave()
-  find(render(), 'workspace-window-bar').props.onPointerEnter()
-  vi.runAllTimers()
   expect(panel().props.inert).toBe(false)
-  const footer = find(panel(), 'workspace-sidebar-footer')
-  expect(find(footer, 'CornerMenu').props.visible).toBe(true)
+  expect(find(render(), 'CornerMenu').props.visible).toBe(true)
   find(render(), 'sidebar-expand').props.onClick({ detail: 1 })
   expect(toggleSidebar).toHaveBeenCalledExactlyOnceWith(true)
   // The panel stays exposed even before the parent commits its docked width.
@@ -372,7 +364,8 @@ function watchRetryToast() {
 it.each([
   ['darwin', true, 'Appears while you record with Cakapp in the background.'],
   ['darwin', false, 'Show Cakapp in the menu bar to hide the pill.'],
-  ['win32', true, null], ['linux', true, null],
+  ['win32', true, 'Appears while you record with Cakapp in the background.'],
+  ['linux', true, 'Appears while you record with Cakapp in the background.'],
 ])('describes the pill switch on %s with menu bar visibility %s', async (os, showInMenuBar, description) => {
   const { Settings } = await import('../src/renderer/src/screens/Settings')
   const settings = { get: async () => ({ showInMenuBar, showRecordingPill: true }) }
@@ -382,13 +375,9 @@ it.each([
   vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.includes(17))![0]()
   await Promise.resolve()
   const tree = draw()
-  if (description === null) {
-    expect(() => find(tree, 'recording-pill-toggle')).toThrow()
-  } else {
-    const toggle = find(tree, 'recording-pill-toggle')
-    expect(find(tree, toggle.props['aria-describedby']).props.children).toBe(description)
-    expect(toggle.props['aria-disabled']).toBe(!showInMenuBar)
-  }
+  const toggle = find(tree, 'recording-pill-toggle')
+  expect(find(tree, toggle.props['aria-describedby']).props.children).toBe(description)
+  expect(toggle.props['aria-disabled']).toBe(os === 'darwin' && !showInMenuBar)
 })
 
 it('gives a library read failure a quiet message and keeps its working retry', async () => {

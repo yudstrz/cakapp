@@ -180,9 +180,9 @@ test('without Accessibility the other side is Them, live and after; nothing is g
     await expect(page.getByTestId('note-summary-tab')).toHaveAttribute('aria-selected', 'true')
     await page.getByTestId('note-transcript-toggle').click()
     await expect(page.getByTestId('note-state')).toHaveAttribute('data-state', /^(stopped|done)$/)
-    // both lines of the other side are one Them turn
-    await expect(whoOf(page, 'The site goes live on Tuesday')).toHaveText('Them')
-    await expect(page.getByTestId('transcript')).not.toContainText(/Ann Lee|Bo Park|Speaker/)
+    // without Accessibility names: live is Them and post-meeting diarization labels remote speakers generically without guessing calendar names
+    await expect(whoOf(page, 'The site goes live on Tuesday')).toHaveText(/^(Them|Speaker \d+)$/)
+    await expect(page.getByTestId('transcript')).not.toContainText(/Ann Lee|Bo Park/)
   } finally { await app.close() }
 })
 

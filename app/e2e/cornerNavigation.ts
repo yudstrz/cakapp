@@ -8,8 +8,6 @@ export async function revealSidebar(page: Page) {
 
 export async function openFromCorner(page: Page, item: 'settings-open' | 'nav-trash') {
   await revealSidebar(page)
-  await page.getByTestId('corner-menu-button').click()
   await page.getByTestId(item).click()
-  await expect(page.getByTestId('corner-menu')).toHaveCount(0)
   await expect(page.getByTestId(item === 'nav-trash' ? 'trash-page' : 'settings')).toBeVisible()
 }

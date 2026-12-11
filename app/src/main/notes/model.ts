@@ -5,6 +5,7 @@ import { readInSteps } from './readAhead'
 import { createCloudLlm, isCloudAiAvailable } from '../cloudAi'
 import { findMissingVcRuntimeDlls } from '../vcRuntime'
 import { createFallbackLlm } from './fallback'
+import { isFake } from '../paths'
 
 /**
  * How much of what the model holds a new prompt still starts with, for the log: a long meeting's notes start within
@@ -65,6 +66,30 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
     /** the model, loaded; a stopped job's signal stops what it is writing */
     async llm(signal?: AbortSignal): Promise<Llm> {
       const missingVc = findMissingVcRuntimeDlls().length > 0
+      const wrapEngine = (m: { path: string; contextSize: number }, reloadOnGpuGiveUp: boolean): Llm => ({
+        contextSize: m.contextSize,
+        count: (texts) => o.engine.count(texts),
+        chat: (prompt, onToken, opts) => {
+          const messages: EngineMessage[] = [...before(opts?.before), { role: 'user', content: prompt }]
+          // only for a prompt long enough to be worth reading ahead: a meeting's notes or a question about one
+          if (prompt.length > 20_000) console.info('NOTES', `prompt ${heldMatch(held, prompt)}`)
+          // not known while it runs; the worker skips what it already holds, so knowing less only costs a check
+          held = ''
+          let wrote = false
+          const ask = () => o.engine.chat({ messages, ...(opts?.maxTokens ? { maxTokens: opts.maxTokens } : {}), ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}) }, (t) => { wrote = true; onToken(t) }, signal)
+          if (!reloadOnGpuGiveUp) {
+            return ask().then((r) => { if (!signal?.aborted) held = messages[0].content; return r })
+          }
+          // no word came on the graphics card: loaded again without it, and asked again (nothing was shown yet)
+          let first = true
+          return again(async () => { if (!first) await ensure(); first = false; return ask() }, () => !wrote && !signal?.aborted)
+            .then((r) => { if (!signal?.aborted) held = messages[0].content; return r })
+        },
+        readAhead: async (text, stop) => {
+          const s = stop ?? signal
+          held = await readInSteps(held, text, async (part) => { await o.engine.preload([{ role: 'user', content: part }], s) }, s)
+        },
+      })
       const buildLocalLlm = async (): Promise<Llm> => {
         if (missingVc) return createFallbackLlm()
         signal?.throwIfAborted()
@@ -80,29 +105,14 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
           }
           throw err
         }
-        return {
-          contextSize: m.contextSize,
-          count: (texts) => o.engine.count(texts),
-          chat: (prompt, onToken, opts) => {
-            const messages: EngineMessage[] = [...before(opts?.before), { role: 'user', content: prompt }]
-            // only for a prompt long enough to be worth reading ahead: a meeting's notes or a question about one
-            if (prompt.length > 20_000) console.info('NOTES', `prompt ${heldMatch(held, prompt)}`)
-            // not known while it runs; the worker skips what it already holds, so knowing less only costs a check
-            held = ''
-            let wrote = false
-            const ask = () => o.engine.chat({ messages, ...(opts?.maxTokens ? { maxTokens: opts.maxTokens } : {}), ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}) }, (t) => { wrote = true; onToken(t) }, signal)
-            // no word came on the graphics card: loaded again without it, and asked again (nothing was shown yet)
-            let first = true
-            return again(async () => { if (!first) await ensure(); first = false; return ask() }, () => !wrote && !signal?.aborted)
-              .then((r) => { if (!signal?.aborted) held = messages[0].content; return r })
-          },
-          readAhead: async (text, stop) => {
-            const s = stop ?? signal
-            held = await readInSteps(held, text, async (part) => { await o.engine.preload([{ role: 'user', content: part }], s) }, s)
-          },
-        }
+        return wrapEngine(m, true)
       }
       if (isCloudAiAvailable()) {
+        if (isFake() && process.env.CAKAPP_FAKE_CLOUD_AI !== '1') {
+          signal?.throwIfAborted()
+          const r = await o.engine.load('', o.contextSize ?? CONTEXT, MIN_CONTEXT)
+          return wrapEngine({ path: 'fake', contextSize: r.contextSize }, false)
+        }
         return createCloudLlm(signal, () => (o.modelPath() ? buildLocalLlm() : Promise.resolve(null)))
       }
       return buildLocalLlm()

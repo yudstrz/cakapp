@@ -99,11 +99,11 @@ test('the live transcript reads like a conversation: your bubbles at the end, th
     await expect(page.getByTestId('transcript-turn').filter({ has: mine }).locator('p.sr-only')).toHaveText(/^You/)
     // live words are lighter than settled ones
     await expect(page.getByTestId('transcript-partial').first()).toBeVisible({ timeout: 15_000 })
-    const colors = await page.evaluate(() => ({
-      live: getComputedStyle(document.querySelector('.live-words')!).color,
-      final: getComputedStyle(document.querySelector('[data-testid="transcript-bubble"] [data-testid="transcript-text"]')!).color,
-    }))
-    expect(colors.live).not.toBe(colors.final)
+    await expect.poll(async () => page.evaluate(() => {
+      const live = getComputedStyle(document.querySelector('.live-words')!).color
+      const final = getComputedStyle(document.querySelector('[data-testid="transcript-bubble"] [data-testid="transcript-text"]')!).color
+      return live !== final
+    })).toBe(true)
     // right to left, the sides swap
     await page.evaluate(() => { document.documentElement.dir = 'rtl' })
     const r = (await mine.boundingBox())!

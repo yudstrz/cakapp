@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:https'
 import { join } from 'node:path'
@@ -30,8 +30,10 @@ describe('the certificates the computer trusts (#115)', () => {
     expect(await (await fetch(url)).text()).toBe('model bytes')
   })
   it('keeps the bundled list, so the usual sites still work', () => {
-    trustSystemCertificates({ ...tls, getCACertificates: (k) => (k === 'system' ? [ca] : tls.getCACertificates(k)) })
-    expect(tls.getCACertificates('default').length).toBe(original.length + 1)
+    const setDefaultCACertificates = vi.fn()
+    const added = trustSystemCertificates({ getCACertificates: (k) => (k === 'system' ? [ca] : original), setDefaultCACertificates })
+    expect(added).toBe(1)
+    expect(setDefaultCACertificates).toHaveBeenCalledExactlyOnceWith([...original, ca])
   })
   it('never stops start-up when the system list cannot be read', () => {
     expect(trustSystemCertificates({ ...tls, getCACertificates: () => { throw new Error('no store') } })).toBe(0)

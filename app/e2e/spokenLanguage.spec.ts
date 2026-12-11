@@ -34,7 +34,7 @@ test('the spoken language picker: English only by default, Multi-language for th
     await expect(page.getByTestId('spoken-en')).toContainText('English only')
     await expect(page.getByTestId('spoken-en')).toContainText('Highest quality')
     await expect(page.getByTestId('spoken-en')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('spoken-multi')).toContainText('Multi-language')
+    await expect(page.getByTestId('spoken-multi')).toContainText('Auto')
     await expect(page.getByTestId('spoken-multi')).toContainText('99 languages supported')
     await expect(page.getByTestId('spoken-multi-info')).toHaveAttribute('title', /not in English/)
 
@@ -42,7 +42,7 @@ test('the spoken language picker: English only by default, Multi-language for th
     const told = (await languages(app)).length
     await page.getByTestId('spoken-multi').click()
     await expect(menu).toHaveCount(0)
-    await expect(page.getByTestId('spoken-name')).toHaveText('Multi-language')
+    await expect(page.getByTestId('spoken-name')).toHaveText('Auto')
     await expect.poll(() => saved(a.userData)).toBe('multi')
     await expect.poll(async () => (await languages(app)).slice(told), { timeout: 30_000 }).toContain('auto')
     await expect(page.getByTestId('note-state')).toHaveAttribute('data-state', 'recording')
@@ -73,7 +73,7 @@ test('the spoken language picker: English only by default, Multi-language for th
   const b = await launch(a.userData)
   try {
     await b.page.locator('#workspace-actions').getByRole('button', { name: 'Start recording', exact: true }).click()
-    await expect(b.page.getByTestId('spoken-name')).toHaveText('Multi-language')
+    await expect(b.page.getByTestId('spoken-name')).toHaveText('Auto')
     await expect.poll(async () => (await languages(b.app)).length, { timeout: 30_000 }).toBeGreaterThan(0)
     expect(new Set(await languages(b.app))).toEqual(new Set(['auto']))
   } finally { await b.app.close() }

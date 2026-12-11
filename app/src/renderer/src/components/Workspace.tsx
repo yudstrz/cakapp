@@ -156,10 +156,10 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
           <SidebarSettings size={16} aria-hidden="true" /><span>{t('Settings')}</span><kbd>{keys('⌘,')}</kbd>
         </button>
         <button type="button" data-testid="toolbar-auth-button" className="workspace-nav workspace-account"
-          title={auth?.user ? `${auth.user.name || auth.user.email} (Cloud Aktif)` : 'Masuk atau Daftar Akun'}
+          title={auth?.user ? `${auth.user.name || auth.user.email} (${t('Cloud Active')})` : t('Sign in or create account')}
           onClick={() => setAuthModalOpen(true)}>
           <UserRound size={16} aria-hidden="true" />
-          <span>{auth?.user ? (auth.user.name || auth.user.email) : 'Masuk / Daftar'}</span>
+          <span>{auth?.user ? (auth.user.name || auth.user.email) : t('Sign in / Sign up')}</span>
         </button>
       </div>
     </aside>
@@ -187,15 +187,15 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
     {authModalOpen && (
       <Modal
         testId="auth-modal"
-        title={auth?.user ? 'Akun Cloud Cakapp' : 'Masuk atau Daftar Akun'}
-        description={auth?.user ? 'Akun terhubung ke Neon Cloud Portal.' : 'Sinkronkan rapat dan notulen Anda ke Cloud Web Portal, atau lanjutkan secara offline dengan Mode Tamu.'}
+        title={auth?.user ? t('Cakapp Cloud Account') : t('Sign in or create account')}
+        description={auth?.user ? t('Account connected to Cloud Web Portal.') : t('Sync your meetings and notes to the Cloud Web Portal, or continue offline in Guest Mode.')}
         onCancel={() => setAuthModalOpen(false)}
       >
         <div className="max-h-[70vh] overflow-y-auto pr-1">
           <AuthSettings onDone={() => setAuthModalOpen(false)} compact />
         </div>
         <div className="modal-actions mt-4">
-          <ModalClose data-dialog-cancel className="workspace-button">Tutup</ModalClose>
+          <ModalClose data-dialog-cancel className="workspace-button">{t('Close')}</ModalClose>
         </div>
       </Modal>
     )}

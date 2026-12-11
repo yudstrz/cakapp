@@ -344,7 +344,7 @@ export function hookTranscription(p: {
       }
     }
     const s: Session = {
-      complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !s.failed && !options?.signal?.aborted && !(s.pipeline?.stats().dropped.length),
+      complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !warned.has('no-speech-model') && !s.failed && !options?.signal?.aborted && !(s.pipeline?.stats().dropped.length),
       replacement: !!options?.save, liveEngine: !later && (!!transcribe || defer), deferred: defer, store: p.store, refresh: p.refresh, speech: speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
       pipeline: transcribe ? createPipeline({ meetingId: id, transcribe, save: (segs) => {
         try { if(options?.save) options.save(segs); else p.store.addSegments(segs) } catch (e) { saveFailed = true; throw e }

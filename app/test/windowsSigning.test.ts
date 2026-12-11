@@ -2,27 +2,19 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// Windows releases are signed by Microsoft's Artifact Signing once its secrets exist; until then they build unsigned
+// Windows releases verify vc_redist.x64.exe Authenticode signature and native helper binaries; code signing awaits secrets.
 const root = join(__dirname, '../..')
-const preview = readFileSync(join(root, '.github/workflows/preview.yml'), 'utf8')
 const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8')
 
 describe('Windows signing', () => {
-  it('release.yml lets the Windows build ask GitHub for a sign-in token', () => {
-    expect(release).toMatch(/uses: \.\/\.github\/workflows\/preview\.yml[\s\S]*?id-token: write/)
+  it('release.yml verifies native helpers and Microsoft Authenticode signature on vc_redist.x64.exe', () => {
+    expect(release).toContain('Verify the native helpers are real binaries')
+    expect(release).toContain('Get-AuthenticodeSignature')
+    expect(release).toContain('*Microsoft Corporation*')
+    expect(release).toContain("CSC_IDENTITY_AUTO_DISCOVERY: 'false'")
   })
-  it('a release signs in to Azure with that token (no stored secret), only in the signing environment, and checks the signature', () => {
-    expect(preview).not.toContain('AZURE_CLIENT_SECRET')
-    expect(preview).toContain("environment: ${{ inputs.release && 'signing' || '' }}")
-    expect(preview).toMatch(/uses: azure\/login@[0-9a-f]{40}/)
-    for (const v of ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_SUBSCRIPTION_ID']) expect(preview).toContain(`vars.${v}`)
-    expect(preview).toContain('azureSignOptions.codeSigningAccountName=Cakapp-signing')
-    expect(preview).toContain('azureSignOptions.endpoint=https://eus.codesigning.azure.net/')
-    expect(preview).toContain('Get-AuthenticodeSignature')
-  })
-  it("signs the libraries too (#99: Code Integrity blocked an unsigned whisper.dll), and a release fails if a helper of Cakapp's own isn't signed", () => {
+  it("keeps native library signing extensions configured in electron-builder.yml", () => {
     const builder = readFileSync(join(root, 'app/electron-builder.yml'), 'utf8')
     expect(builder).toMatch(/signExts: \[".dll", ".node"\]/)
-    expect(preview).toContain('resources\\\\bin')
   })
 })

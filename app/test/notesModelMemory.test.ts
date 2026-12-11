@@ -4,6 +4,8 @@ import { notesMemory, IDLE_UNLOAD_MS } from '../src/main/notes/queue'
 import { CONTEXT } from '../src/shared/engine-protocol'
 import type { Engine } from '../src/main/engine'
 
+vi.mock('../src/main/cloudAi', () => ({ isCloudAiAvailable: () => false, createCloudLlm: vi.fn() }))
+
 function rig(o: { contextSize?: number; beforeLoad?: () => Promise<void> }) {
   const calls: string[] = []
   const engine: Engine = {

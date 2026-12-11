@@ -31,6 +31,7 @@ import { createPipeline } from '../src/main/asr/pipeline'
 import { EchoDetector } from '../src/main/asr/echoDetect'
 import { aiKeyStore } from '../src/main/aiKeyStore'
 import { callVercelAiGenerate, createCloudLlm } from '../src/main/cloudAi'
+import * as cloudAiModule from '../src/main/cloudAi'
 import { LocalProvider } from '../src/engine/providers'
 import { createMarkdownFolderSync } from '../src/main/backup'
 import * as neonModule from '../src/main/neon'
@@ -50,6 +51,7 @@ describe('Hari 5 Enterprise QA Simulations & Long-Meeting Stress Test', () => {
     aiKeyStore.setMode('cloud')
     aiKeyStore.setActiveProvider('gemini')
     aiKeyStore.setModel('gemini', 'gemini-2.5-flash')
+    vi.spyOn(cloudAiModule, 'buildDesktopAuthHeaders').mockResolvedValue({ Cookie: mockState.cookie })
   })
 
   afterEach(() => {

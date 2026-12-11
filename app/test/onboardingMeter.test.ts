@@ -7,8 +7,9 @@ import { RecordingPill } from '../src/renderer/src/components/RecordingPill'
 it('holds a single meter frame on the welcome illustration and uses the live meter on the recorder', () => {
   const render = (illustration: boolean) => renderToStaticMarkup(createElement(RecordingPill, { time: '0:24', illustration }))
   const sample = render(true)
-  expect(sample).toMatch(/<svg data-testid="widget-wave"/)
-  expect(sample.match(/<rect /g)).toHaveLength(5)
+  const wave = sample.match(/<svg data-testid="widget-wave"[\s\S]*?<\/svg>/)?.[0] ?? ''
+  expect(wave).toMatch(/<svg data-testid="widget-wave"/)
+  expect(wave.match(/<rect /g)).toHaveLength(5)
   expect(sample).not.toContain('non-scaling-stroke')
   const live = renderToStaticMarkup(createElement(LevelBars, { height: 16, testId: 'widget-wave', className: 'text-[var(--pill-accent)]' }))
   expect(render(false)).toContain(live)

@@ -123,7 +123,7 @@ export function TrashToast({ go }: { go: (route: string) => void }) {
 export function toastClearance(shown: ReadonlyArray<{ limited?: boolean; height?: number }>) {
   const visible = shown.filter(item => !item.limited)
   if (!visible.length) return ''
-  const height = visible.reduce((sum, item) => sum + (item.height ?? 0), 0)
+  const height = visible.reduce((sum, item) => sum + (item.height && item.height > 0 ? item.height : 52), 0)
   // 20px below the stack, 12px above it, and Animate UI's gap between expanded cards.
   return `calc(${20 + height + 12}px + ${(visible.length - 1) * 0.75}rem)`
 }
